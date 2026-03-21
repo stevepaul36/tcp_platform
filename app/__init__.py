@@ -1,0 +1,372 @@
+"""TCP Platform - Application Factory."""
+import os
+from flask import Flask, render_template, request
+from flask_login import LoginManager
+from flask_wtf.csrf import CSRFProtect
+from flask_migrate import Migrate
+from flask_mail import Mail
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
+from flask_caching import Cache
+from flask_bcrypt import Bcrypt
+
+from .models import db, User, bcrypt as model_bcrypt
+from .config import config_map
+
+login_manager = LoginManager()
+csrf = CSRFProtect()
+migrate = Migrate()
+mail = Mail()
+limiter = Limiter(key_func=get_remote_address)
+cache = Cache()
+flask_bcrypt = Bcrypt()
+
+
+def create_app(config_name=None):
+    """Create and configure the Flask application."""
+    if config_name is None:
+        config_name = os.getenv('FLASK_ENV', 'default')
+
+    app = Flask(__name__,
+                template_folder='templates',
+                static_folder='static')
+    app.config.from_object(config_map.get(config_name, config_map['default']))
+
+    # Ensure directories exist
+    os.makedirs(app.config.get('UPLOAD_FOLDER', 'uploads'), exist_ok=True)
+    os.makedirs(app.config.get('BACKUP_DIR', 'backups'), exist_ok=True)
+    os.makedirs(os.path.join(app.root_path, '..', 'logs'), exist_ok=True)
+
+    # Initialize extensions
+    db.init_app(app)
+    login_manager.init_app(app)
+    csrf.init_app(app)
+    migrate.init_app(app, db)
+    mail.init_app(app)
+    limiter.init_app(app)
+    cache.init_app(app)
+    flask_bcrypt.init_app(app)
+    model_bcrypt.init_app(app)
+
+    # Configure structured logging
+    from .utils.logger import configure_logging
+    configure_logging(app)
+
+    login_manager.login_view = 'auth.login'
+    login_manager.login_message_category = 'info'
+
+    @login_manager.user_loader
+    def load_user(user_id):
+        return db.session.get(User, int(user_id))
+
+    # Register blueprints
+    from .auth import auth_bp
+    from .dashboard import dashboard_bp
+    from .courses import courses_bp
+    from .tasks import tasks_bp
+    from .submissions import submissions_bp
+    from .contributions import contributions_bp
+    from .messages import messages_bp
+    from .tickets import tickets_bp
+    from .certificates import certificates_bp
+    from .admin import admin_bp
+    from .notifications import notifications_bp
+    from .api import api_bp
+    from .manager import manager_bp
+    from .product_owner import product_owner_bp
+    from .sales import sales_bp
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(dashboard_bp)
+    app.register_blueprint(courses_bp, url_prefix='/courses')
+    app.register_blueprint(tasks_bp, url_prefix='/tasks')
+    app.register_blueprint(submissions_bp, url_prefix='/submissions')
+    app.register_blueprint(contributions_bp, url_prefix='/contributions')
+    app.register_blueprint(messages_bp, url_prefix='/messages')
+    app.register_blueprint(tickets_bp, url_prefix='/tickets')
+    app.register_blueprint(certificates_bp, url_prefix='/certificates')
+    app.register_blueprint(admin_bp, url_prefix='/admin')
+    app.register_blueprint(notifications_bp, url_prefix='/notifications')
+    app.register_blueprint(api_bp, url_prefix='/api')
+    app.register_blueprint(manager_bp, url_prefix='/manager')
+    app.register_blueprint(product_owner_bp, url_prefix='/product-owner')
+    app.register_blueprint(sales_bp, url_prefix='/sales')
+
+    # Exempt JWT API endpoints from CSRF (they use Bearer tokens, not cookies)
+    csrf.exempt(api_bp)
+
+    # Request/response logging for production
+    @app.after_request
+    def log_request(response):
+        if not request.path.startswith('/static') and not request.path.startswith('/api/health'):
+            app.logger.debug('%s %s %s %s', request.method, request.path,
+                             response.status_code, response.content_length or 0)
+        return response
+
+    # Error handlers
+    @app.errorhandler(404)
+    def not_found(e):
+        return render_template('errors/404.html'), 404
+
+    @app.errorhandler(403)
+    def forbidden(e):
+        return render_template('errors/403.html'), 403
+
+    @app.errorhandler(500)
+    def server_error(e):
+        return render_template('errors/500.html'), 500
+
+    # Context processor for templates
+    @app.context_processor
+    def inject_globals():
+        from flask_login import current_user
+        unread_count = 0
+        notif_count = 0
+        pending_admin_reqs = 0
+        pending_approvals_count = 0
+        if current_user.is_authenticated:
+            from .models import Message, Notification, User, ApprovalRequest, ManagerInternAssignment, Submission
+            unread_count = Message.query.filter_by(
+                recipient_id=current_user.id, is_read=False
+            ).count()
+            notif_count = Notification.query.filter_by(
+                user_id=current_user.id, is_read=False
+            ).count()
+            if hasattr(current_user, 'is_super_admin') and current_user.is_super_admin():
+                pending_admin_reqs = User.query.filter_by(
+                    admin_request_status='pending'
+                ).count()
+            if current_user.role in ('product_owner', 'admin', 'super_admin'):
+                pending_approvals_count = ApprovalRequest.query.filter_by(status='pending').count()
+            elif current_user.role == 'manager':
+                iids = [a.intern_id for a in ManagerInternAssignment.query.filter_by(manager_id=current_user.id).all()]
+                pending_approvals_count = Submission.query.filter(
+                    Submission.user_id.in_(iids), Submission.status=='pending').count() if iids else 0
+        return dict(
+            platform_name=app.config['PLATFORM_NAME'],
+            unread_messages=unread_count,
+            unread_notifications=notif_count,
+            pending_admin_requests=pending_admin_reqs,
+            pending_approvals_count=pending_approvals_count,
+        )
+
+    # Create tables on first run
+    with app.app_context():
+        db.create_all()
+        _migrate_schema()
+        _seed_admin(app)
+        _seed_settings()
+
+    return app
+
+
+def _migrate_schema():
+    """Safely add any missing columns to existing tables using ALTER TABLE IF NOT EXISTS.
+    This handles schema drift when db.create_all() won't update existing tables.
+    """
+    migrations = [
+        # course groups
+        "CREATE TABLE IF NOT EXISTS course_groups (id SERIAL PRIMARY KEY, title VARCHAR(255) NOT NULL, description TEXT DEFAULT '', \"order\" INTEGER DEFAULT 0, is_published BOOLEAN DEFAULT TRUE, created_by INTEGER REFERENCES users(id), created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(), updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW())",
+        "CREATE TABLE IF NOT EXISTS course_group_items (id SERIAL PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES course_groups(id) ON DELETE CASCADE, course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE, position INTEGER DEFAULT 0, UNIQUE(group_id, course_id))",
+        # task groups and subtasks
+        "CREATE TABLE IF NOT EXISTS task_groups (id SERIAL PRIMARY KEY, title VARCHAR(255) NOT NULL, description TEXT DEFAULT '', intern_id INTEGER NOT NULL REFERENCES users(id), assigned_by INTEGER REFERENCES users(id), credits INTEGER DEFAULT 0, priority VARCHAR(20) DEFAULT 'normal', due_date TIMESTAMP WITH TIME ZONE, created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(), updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW())",
+        "CREATE TABLE IF NOT EXISTS subtasks (id SERIAL PRIMARY KEY, group_id INTEGER NOT NULL REFERENCES task_groups(id) ON DELETE CASCADE, title VARCHAR(255) NOT NULL, description TEXT DEFAULT '', position INTEGER DEFAULT 0, status VARCHAR(20) DEFAULT 'pending', completed_at TIMESTAMP WITH TIME ZONE, created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW())",
+        # admin request fields
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_request_status VARCHAR(20) DEFAULT 'none'",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_request_reason TEXT DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS admin_requested_at TIMESTAMP WITH TIME ZONE",
+        # profile fields
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS github_url VARCHAR(255) DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS linkedin_url VARCHAR(255) DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_path VARCHAR(255) DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_verified BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS credits INTEGER DEFAULT 0",
+        # auth / security fields
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS verification_token VARCHAR(255)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS login_attempts INTEGER DEFAULT 0",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITH TIME ZONE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMP WITH TIME ZONE",
+        # payments
+        """CREATE TABLE IF NOT EXISTS payments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            payment_type VARCHAR(50) NOT NULL,
+            amount FLOAT NOT NULL,
+            status VARCHAR(20) DEFAULT 'completed',
+            reference_id INTEGER,
+            reference_type VARCHAR(50) DEFAULT '',
+            notes TEXT DEFAULT '',
+            transaction_id VARCHAR(100) DEFAULT '',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id)",
+        "CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)",
+        # course group credits bonus field
+        "ALTER TABLE course_groups ADD COLUMN IF NOT EXISTS credits INTEGER DEFAULT 0",
+        # course group completion tracking
+        """CREATE TABLE IF NOT EXISTS course_group_completions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            group_id INTEGER NOT NULL REFERENCES course_groups(id) ON DELETE CASCADE,
+            credits_awarded INTEGER DEFAULT 0,
+            completed_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            UNIQUE(user_id, group_id)
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_cgc_user ON course_group_completions(user_id)",
+        # password reset + OTP columns
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(255)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMP WITH TIME ZONE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_code VARCHAR(6)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_expires TIMESTAMP WITH TIME ZONE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS otp_verified BOOLEAN DEFAULT FALSE",
+        # new role fields on users
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS manager_id INTEGER REFERENCES users(id)",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS department VARCHAR(100) DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(30) DEFAULT ''",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT DEFAULT ''",
+        # manager intern assignments
+        """CREATE TABLE IF NOT EXISTS manager_intern_assignments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            manager_id INTEGER NOT NULL REFERENCES users(id),
+            intern_id  INTEGER NOT NULL REFERENCES users(id),
+            assigned_by INTEGER REFERENCES users(id),
+            notes TEXT DEFAULT '',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            UNIQUE(manager_id, intern_id)
+        )""",
+        # approval requests
+        """CREATE TABLE IF NOT EXISTS approval_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            request_type VARCHAR(50) NOT NULL,
+            requester_id INTEGER NOT NULL REFERENCES users(id),
+            target_user_id INTEGER REFERENCES users(id),
+            reviewer_id INTEGER REFERENCES users(id),
+            reference_id INTEGER,
+            reference_type VARCHAR(50) DEFAULT '',
+            status VARCHAR(20) DEFAULT 'pending',
+            title VARCHAR(255) DEFAULT '',
+            description TEXT DEFAULT '',
+            reason TEXT DEFAULT '',
+            data_json TEXT DEFAULT '{}',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            reviewed_at TIMESTAMP WITH TIME ZONE,
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+        )""",
+        "CREATE INDEX IF NOT EXISTS idx_ar_status ON approval_requests(status)",
+        "CREATE INDEX IF NOT EXISTS idx_ar_type ON approval_requests(request_type)",
+        # linkedin claims
+        """CREATE TABLE IF NOT EXISTS linkedin_credit_claims (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            post_url VARCHAR(500) NOT NULL,
+            screenshot_path VARCHAR(500) DEFAULT '',
+            notes TEXT DEFAULT '',
+            status VARCHAR(20) DEFAULT 'pending',
+            credits_awarded INTEGER DEFAULT 0,
+            reviewed_by INTEGER REFERENCES users(id),
+            reviewed_at TIMESTAMP WITH TIME ZONE,
+            feedback TEXT DEFAULT '',
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+        )""",
+        # monthly reports
+        """CREATE TABLE IF NOT EXISTS monthly_reports (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            author_id INTEGER NOT NULL REFERENCES users(id),
+            title VARCHAR(255) NOT NULL,
+            month VARCHAR(7) NOT NULL,
+            summary TEXT DEFAULT '',
+            metrics_json TEXT DEFAULT '{}',
+            status VARCHAR(20) DEFAULT 'draft',
+            submitted_at TIMESTAMP WITH TIME ZONE,
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+        )""",
+    ]
+    from sqlalchemy import text
+    import logging
+    logger = logging.getLogger(__name__)
+    for sql in migrations:
+        try:
+            db.session.execute(text(sql))
+            db.session.commit()
+        except Exception as e:
+            db.session.rollback()
+            logger.warning(f"Migration skipped: {e}")
+    logger.info("Schema migration complete.")
+
+def _seed_admin(app):
+    """Create OR update the super_admin from environment variables.
+
+    Env variables read:
+      SUPER_ADMIN_EMAIL      – login email  (falls back to ADMIN_EMAIL)
+      SUPER_ADMIN_PASSWORD   – login password
+      SUPER_ADMIN_FIRST_NAME
+      SUPER_ADMIN_LAST_NAME
+      FORCE_ADMIN_SEED       – set to "true" to force-update an existing super_admin
+                               (needed on Render when the DB already has a stale admin)
+
+    Behaviour:
+      • First deploy / empty DB  → creates the super_admin record.
+      • Subsequent deploys       → skips (safe default).
+      • FORCE_ADMIN_SEED=true    → overwrites the existing super_admin's email,
+                                   password, and name with the current env values.
+                                   Set it once, redeploy, then remove the var.
+    """
+    from .models import User
+    import logging
+    logger = logging.getLogger(__name__)
+
+    email     = app.config.get('SUPER_ADMIN_EMAIL', 'admin@tcplatform.co')
+    password  = app.config.get('SUPER_ADMIN_PASSWORD', 'Admin@1234')
+    first     = app.config.get('SUPER_ADMIN_FIRST_NAME', 'Super')
+    last      = app.config.get('SUPER_ADMIN_LAST_NAME', 'Admin')
+    force     = os.getenv('FORCE_ADMIN_SEED', 'false').lower() == 'true'
+
+    existing_super = User.query.filter_by(role='super_admin').first()
+    existing_admin = User.query.filter(User.role.in_(['admin', 'super_admin'])).first()
+
+    if existing_super and force:
+        # Force-update the existing super admin's credentials from env vars
+        existing_super.email       = email
+        existing_super.first_name  = first
+        existing_super.last_name   = last
+        existing_super.email_verified = True
+        existing_super.is_active   = True
+        existing_super.set_password(password)
+        db.session.commit()
+        logger.warning("[TCP] FORCE_ADMIN_SEED=true: Super Admin credentials updated from env.")
+        print(f"[TCP] ✅ Super Admin UPDATED (FORCE_ADMIN_SEED=true):")
+        print(f"      Email:    {email}")
+        print(f"      ⚠️  Remove FORCE_ADMIN_SEED from env vars after first login!")
+        return
+
+    if existing_admin:
+        return  # Admin already exists and FORCE_ADMIN_SEED is not set — skip
+
+    # Fresh database: create the super admin
+    admin = User(
+        email=email,
+        first_name=first,
+        last_name=last,
+        role='super_admin',
+        email_verified=True,
+        is_active=True
+    )
+    admin.set_password(password)
+    db.session.add(admin)
+    db.session.commit()
+    print(f"[TCP] ✅ Super Admin created from env vars:")
+    print(f"      Email:    {email}")
+    print(f"      Password: {'*' * len(password)} (from SUPER_ADMIN_PASSWORD)")
+    print(f"      ⚠️  Change password immediately after first login!")
+
+
+def _seed_settings():
+    """Seed default platform settings."""
+    from .models import PlatformSettings
+    PlatformSettings.seed_defaults()

@@ -1,0 +1,69 @@
+# TCP Platform - Render.com Infrastructure-as-Code
+# This file enables one-click deployment via Render Blueprint.
+# Visit: https://render.com/deploy to use it.
+
+services:
+  # ── Web Service ─────────────────────────
+  - type: web
+    name: tcp-platform
+    runtime: python
+    plan: free  # Change to "starter" ($7/mo) for always-on + persistent disk
+
+    buildCommand: |
+      pip install -r requirements.txt
+      mkdir -p uploads logs backups
+
+    startCommand: gunicorn run:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120 --access-logfile - --error-logfile -
+
+    healthCheckPath: /api/health
+
+    envVars:
+      - key: FLASK_ENV
+        value: render
+      - key: SECRET_KEY
+        generateValue: true  # Render auto-generates a 64-char random string
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tcp-database
+          property: connectionString
+      - key: PLATFORM_NAME
+        value: TCP Internship Platform
+      - key: PLATFORM_URL
+        sync: false  # Set manually after custom domain is configured
+      - key: ADMIN_EMAIL
+        sync: false  # Set manually in Render dashboard
+      # ── Super Admin credentials ──────────────────────────────────────────
+      # These create (or update) the login for the super admin account.
+      # Set them in the Render dashboard Environment tab BEFORE first deploy.
+      - key: SUPER_ADMIN_EMAIL
+        sync: false  # e.g. superadmin@yourdomain.com
+      - key: SUPER_ADMIN_PASSWORD
+        sync: false  # Strong password, change after first login
+      - key: SUPER_ADMIN_FIRST_NAME
+        sync: false  # e.g. Super
+      - key: SUPER_ADMIN_LAST_NAME
+        sync: false  # e.g. Admin
+      # Set FORCE_ADMIN_SEED=true if the DB already exists and you need to
+      # RESET the super admin password from env vars.  Remove after one deploy.
+      - key: FORCE_ADMIN_SEED
+        value: "false"
+      - key: MAIL_SERVER
+        value: smtp.gmail.com
+      - key: MAIL_PORT
+        value: "587"
+      - key: MAIL_USE_TLS
+        value: "true"
+      - key: MAIL_USERNAME
+        sync: false  # Set manually
+      - key: MAIL_PASSWORD
+        sync: false  # Set manually
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+
+databases:
+  # ── PostgreSQL Database ─────────────────
+  - name: tcp-database
+    plan: free  # 256 MB, 97 days retention on free tier
+    databaseName: tcp_platform
+    user: tcp_user
+    ipAllowList: []  # Only internal Render services can connect

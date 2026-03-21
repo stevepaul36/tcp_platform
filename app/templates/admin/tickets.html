@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block page_title %}Support Tickets{% endblock %}
+{% block content %}
+<div class="flex gap-2 mb-6">
+    <a href="{{ url_for('admin.tickets') }}" class="{% if not current_status %}btn-primary{% else %}btn-secondary{% endif %} text-sm">All</a>
+    <a href="{{ url_for('admin.tickets', status='open') }}" class="{% if current_status == 'open' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Open</a>
+    <a href="{{ url_for('admin.tickets', status='in_progress') }}" class="{% if current_status == 'in_progress' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">In Progress</a>
+    <a href="{{ url_for('admin.tickets', status='resolved') }}" class="{% if current_status == 'resolved' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Resolved</a>
+</div>
+<div class="card overflow-hidden"><table class="w-full text-sm">
+<thead class="bg-gray-50"><tr><th class="text-left p-4 font-medium text-gray-600">#</th><th class="text-left p-4 font-medium text-gray-600">Subject</th><th class="text-left p-4 font-medium text-gray-600">From</th><th class="text-center p-4 font-medium text-gray-600">Priority</th><th class="text-center p-4 font-medium text-gray-600">Status</th><th class="text-center p-4 font-medium text-gray-600">Date</th></tr></thead>
+<tbody class="divide-y divide-gray-50">
+{% for t in tickets %}<tr class="hover:bg-gray-50 cursor-pointer" onclick="window.location='{{ url_for('tickets.view', ticket_id=t.id) }}'">
+<td class="p-4 text-gray-400">#{{ t.id }}</td><td class="p-4 font-medium">{{ t.subject }}</td><td class="p-4 text-gray-500">{{ t.creator.full_name }}</td>
+<td class="p-4 text-center"><span class="badge badge-{{ t.priority }}">{{ t.priority|title }}</span></td>
+<td class="p-4 text-center"><span class="badge badge-{{ t.status }}">{{ t.status|replace('_',' ')|title }}</span></td>
+<td class="p-4 text-center text-gray-400">{{ t.created_at.strftime('%b %d') }}</td>
+</tr>{% endfor %}</tbody></table></div>
+{% endblock %}

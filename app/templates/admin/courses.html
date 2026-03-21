@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block page_title %}Manage Courses{% endblock %}
+{% block content %}
+<div class="flex justify-between mb-6"><h3 class="text-lg font-semibold">{{ courses|length }} Courses</h3>
+<div class="flex gap-2">
+<a href="{{ url_for('admin.assign_course') }}" class="btn-secondary text-sm"><i class="fas fa-user-plus mr-1"></i>Assign Course</a>
+<a href="{{ url_for('admin.create_course') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>New Course</a>
+</div></div>
+<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+{% for c in courses %}
+<div class="card p-4">
+    <div class="flex items-center justify-between mb-2"><span class="badge badge-{{ c.difficulty }}">{{ c.difficulty|title }}</span>
+    {% if not c.is_published %}<span class="badge badge-danger">Draft</span>{% endif %}</div>
+    <h4 class="font-semibold mb-1">{{ c.title }}</h4>
+    <p class="text-sm text-gray-500 mb-3">{{ c.credits }} credits · {{ c.duration_minutes }} min · {{ c.completion_count }} completed</p>
+    <div class="flex gap-2"><a href="{{ url_for('admin.edit_course', course_id=c.id) }}" class="btn-secondary text-xs">Edit</a>
+    {% if current_user.is_super_admin() %}
+    <form method="POST" action="{{ url_for('admin.delete_course', course_id=c.id) }}" onsubmit="return confirm('Delete this course?')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn-danger text-xs">Delete</button></form>
+    {% endif %}</div>
+</div>
+{% endfor %}
+</div>
+{% endblock %}

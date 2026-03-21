@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block page_title %}Admin Dashboard{% endblock %}
+{% block content %}
+<!-- Role Overview Row -->
+<div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
+  {% for role, label, color, icon in [
+    ('intern','Interns','blue','fa-user-graduate'),
+    ('manager','Managers','yellow','fa-user-tie'),
+    ('product_owner','Product Owners','green','fa-user-check'),
+    ('sales_marketing','Sales','pink','fa-bullhorn'),
+    ('admin','Admins','purple','fa-user-shield'),
+    ('suspended','Suspended','red','fa-user-slash'),
+  ] %}
+  <a href="{{ url_for('admin.interns', role=role if role != 'suspended' else '', status='suspended' if role == 'suspended' else '') }}"
+     class="card p-3 hover:shadow-md transition-shadow text-center">
+    <div class="w-8 h-8 rounded-lg bg-{{ color }}-100 flex items-center justify-center mx-auto mb-1">
+      <i class="fas {{ icon }} text-{{ color }}-500 text-sm"></i>
+    </div>
+    <p class="text-xl font-bold text-gray-900">
+      {% if role == 'suspended' %}{{ stats.suspended_users }}
+      {% elif role == 'intern' %}{{ stats.total_interns }}
+      {% elif role == 'manager' %}{{ stats.total_managers }}
+      {% elif role == 'product_owner' %}{{ stats.total_product_owners }}
+      {% elif role == 'sales_marketing' %}{{ stats.total_sales }}
+      {% elif role == 'admin' %}{{ stats.admin_team_count }}
+      {% endif %}
+    </p>
+    <p class="text-xs text-gray-400">{{ label }}</p>
+  </a>
+  {% endfor %}
+</div>
+
+<!-- Activity Stats Row -->
+<div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    {% set stat_items = [
+        (stats.pending_submissions, 'Pending Reviews', 'fa-code-branch', 'orange'),
+        (stats.pending_contributions, 'Contributions', 'fa-gift', 'purple'),
+        (stats.open_tickets, 'Open Tickets', 'fa-headset', 'red'),
+        (stats.pending_certificates, 'Pending Certs', 'fa-certificate', 'yellow'),
+        (stats.pending_approvals, 'Approvals', 'fa-clipboard-check', 'indigo'),
+    ] %}
+    {% for val, label, icon, color in stat_items %}
+    <div class="card stat-card p-4">
+        <div class="flex items-center justify-between mb-2">
+            <span class="text-xs text-gray-500 font-medium">{{ label }}</span>
+            <div class="w-8 h-8 rounded-lg bg-{{ color }}-100 flex items-center justify-center">
+                <i class="fas {{ icon }} text-{{ color }}-500 text-sm"></i>
+            </div>
+        </div>
+        <p class="text-2xl font-bold text-gray-900">{{ val }}</p>
+    </div>
+    {% endfor %}
+</div>
+
+<div class="grid lg:grid-cols-2 gap-6 mb-8">
+    <!-- Pending Actions -->
+    <div class="card">
+        <div class="p-5 border-b border-gray-100">
+            <h3 class="font-semibold text-gray-800">Pending Actions</h3>
+        </div>
+        <div class="p-5 space-y-3">
+            {% if stats.pending_submissions %}
+            <a href="{{ url_for('admin.submissions') }}" class="flex items-center gap-3 p-3 bg-orange-50 rounded-lg hover:bg-orange-100 transition">
+                <i class="fas fa-code-branch text-orange-500"></i>
+                <span class="text-sm font-medium text-gray-700">{{ stats.pending_submissions }} submissions to review</span>
+                <i class="fas fa-arrow-right ml-auto text-gray-400"></i>
+            </a>
+            {% endif %}
+            {% if stats.pending_contributions %}
+            <a href="{{ url_for('admin.contributions') }}" class="flex items-center gap-3 p-3 bg-purple-50 rounded-lg hover:bg-purple-100 transition">
+                <i class="fas fa-gift text-purple-500"></i>
+                <span class="text-sm font-medium text-gray-700">{{ stats.pending_contributions }} contributions to review</span>
+                <i class="fas fa-arrow-right ml-auto text-gray-400"></i>
+            </a>
+            {% endif %}
+            {% if stats.open_tickets %}
+            <a href="{{ url_for('admin.tickets') }}" class="flex items-center gap-3 p-3 bg-red-50 rounded-lg hover:bg-red-100 transition">
+                <i class="fas fa-headset text-red-500"></i>
+                <span class="text-sm font-medium text-gray-700">{{ stats.open_tickets }} open tickets</span>
+                <i class="fas fa-arrow-right ml-auto text-gray-400"></i>
+            </a>
+            {% endif %}
+            {% if stats.pending_certificates %}
+            <a href="{{ url_for('admin.certificates') }}" class="flex items-center gap-3 p-3 bg-yellow-50 rounded-lg hover:bg-yellow-100 transition">
+                <i class="fas fa-certificate text-yellow-500"></i>
+                <span class="text-sm font-medium text-gray-700">{{ stats.pending_certificates }} certificates to issue</span>
+                <i class="fas fa-arrow-right ml-auto text-gray-400"></i>
+            </a>
+            {% endif %}
+            {% if current_user.is_super_admin() and stats.pending_admin_requests %}
+            <a href="{{ url_for('admin.admin_requests') }}" class="flex items-center gap-3 p-3 bg-purple-50 rounded-lg hover:bg-purple-100 transition">
+                <i class="fas fa-user-shield text-purple-500"></i>
+                <span class="text-sm font-medium text-gray-700">{{ stats.pending_admin_requests }} admin access request(s)</span>
+                <i class="fas fa-arrow-right ml-auto text-gray-400"></i>
+            </a>
+            {% endif %}
+            {% if stats.pending_approvals %}
+            <a href="{{ url_for('admin.monthly_reports') }}" class="flex items-center gap-3 p-3 bg-indigo-50 rounded-lg hover:bg-indigo-100 transition">
+                <i class="fas fa-clipboard-check text-indigo-500"></i>
+                <span class="text-sm font-medium text-gray-700">{{ stats.pending_approvals }} approval request(s)</span>
+                <i class="fas fa-arrow-right ml-auto text-gray-400"></i>
+            </a>
+            {% endif %}
+            {% if not (stats.pending_submissions or stats.pending_contributions or stats.open_tickets or stats.pending_certificates or stats.pending_approvals) %}
+            <div class="text-center py-6 text-gray-400">
+                <i class="fas fa-check-circle text-2xl text-green-400 mb-2"></i>
+                <p class="text-sm">All caught up!</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Quick Actions -->
+    <div class="card">
+        <div class="p-5 border-b border-gray-100">
+            <h3 class="font-semibold text-gray-800">Quick Actions</h3>
+        </div>
+        <div class="p-5 grid grid-cols-2 gap-3">
+            <a href="{{ url_for('admin.create_task') }}" class="flex flex-col items-center p-4 bg-blue-50 rounded-xl hover:bg-blue-100 transition">
+                <i class="fas fa-plus-circle text-blue-500 text-xl mb-2"></i>
+                <span class="text-sm font-medium text-gray-700">New Task</span>
+            </a>
+            <a href="{{ url_for('admin.create_course') }}" class="flex flex-col items-center p-4 bg-green-50 rounded-xl hover:bg-green-100 transition">
+                <i class="fas fa-video text-green-500 text-xl mb-2"></i>
+                <span class="text-sm font-medium text-gray-700">New Course</span>
+            </a>
+            <a href="{{ url_for('admin.create_announcement') }}" class="flex flex-col items-center p-4 bg-orange-50 rounded-xl hover:bg-orange-100 transition">
+                <i class="fas fa-bullhorn text-orange-500 text-xl mb-2"></i>
+                <span class="text-sm font-medium text-gray-700">Announcement</span>
+            </a>
+            <a href="{{ url_for('messages.new') }}" class="flex flex-col items-center p-4 bg-purple-50 rounded-xl hover:bg-purple-100 transition">
+                <i class="fas fa-envelope text-purple-500 text-xl mb-2"></i>
+                <span class="text-sm font-medium text-gray-700">Send Message</span>
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Activity -->
+<div class="card">
+    <div class="p-5 border-b border-gray-100">
+        <h3 class="font-semibold text-gray-800">Recent Activity</h3>
+    </div>
+    <div class="divide-y divide-gray-50 max-h-96 overflow-y-auto">
+        {% for log in recent_activity %}
+        <div class="px-5 py-3 flex items-center gap-3 text-sm">
+            <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
+                <i class="fas fa-circle text-xs text-gray-400"></i>
+            </div>
+            <div class="flex-1">
+                <span class="font-medium text-gray-700">{% if log.user %}{{ log.user.full_name }}{% else %}System{% endif %}</span>
+                <span class="text-gray-500"> {{ log.action }}</span>
+                {% if log.details %}<span class="text-gray-400 text-xs ml-1">{{ log.details[:80] }}</span>{% endif %}
+            </div>
+            <span class="text-xs text-gray-400 flex-shrink-0">{{ log.created_at.strftime('%b %d %H:%M') }}</span>
+        </div>
+        {% else %}
+        <div class="p-8 text-center text-gray-400 text-sm">No activity logged yet.</div>
+        {% endfor %}
+    </div>
+</div>
+{% endblock %}

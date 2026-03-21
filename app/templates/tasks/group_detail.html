@@ -1,0 +1,164 @@
+{% extends "base.html" %}
+{% block page_title %}{{ group.title }}{% endblock %}
+{% block extra_head %}
+<style>
+    .subtask-item { transition: background 0.2s; }
+    .subtask-item.done { opacity: 0.7; }
+    .subtask-item.done .subtask-title { text-decoration: line-through; color: #94a3b8; }
+    .check-btn { transition: all 0.2s; }
+    .check-btn:hover { transform: scale(1.05); }
+    .step-line { width: 2px; background: #e2e8f0; margin: 0 auto; }
+    .step-line.done { background: linear-gradient(to bottom, #10b981, #3b82f6); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <a href="{{ url_for('tasks.group_list') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1">
+        <i class="fas fa-arrow-left text-xs"></i> Back to Task Groups
+    </a>
+
+    <!-- Group header -->
+    <div class="card p-6 mb-6">
+        <div class="flex items-start justify-between gap-4">
+            <div>
+                <div class="flex items-center gap-2 mb-1">
+                    <span class="badge badge-{{ group.priority }}">{{ group.priority|title }}</span>
+                    {% if group.status == 'completed' %}
+                        <span class="badge badge-completed"><i class="fas fa-check mr-1"></i>All Done</span>
+                    {% elif group.is_overdue %}
+                        <span class="badge badge-overdue">Overdue</span>
+                    {% elif group.status == 'in_progress' %}
+                        <span class="badge badge-in_progress">In Progress</span>
+                    {% else %}
+                        <span class="badge badge-pending">Not Started</span>
+                    {% endif %}
+                </div>
+                <h1 class="text-2xl font-bold text-gray-900">{{ group.title }}</h1>
+                {% if group.description %}
+                <p class="text-gray-500 mt-2 leading-relaxed">{{ group.description }}</p>
+                {% endif %}
+                <div class="flex items-center gap-4 text-sm text-gray-400 mt-3">
+                    <span><i class="fas fa-coins mr-1 text-yellow-500"></i>{{ group.credits }} credits</span>
+                    {% if group.due_date %}
+                    <span class="{% if group.is_overdue %}text-red-500{% endif %}">
+                        <i class="far fa-calendar mr-1"></i>Due {{ group.due_date.strftime('%B %d, %Y') }}
+                    </span>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+
+        <!-- Progress -->
+        <div class="mt-5">
+            <div class="flex justify-between text-sm mb-2">
+                <span class="text-gray-600 font-medium">Progress</span>
+                <span class="font-bold text-gray-800" id="progress-label">
+                    {{ group.completed_subtasks }}/{{ group.total_subtasks }} · {{ group.progress_pct }}%
+                </span>
+            </div>
+            <div class="progress-bar h-3">
+                <div class="progress-fill" id="progress-bar" style="width:{{ group.progress_pct }}%"></div>
+            </div>
+            <p class="text-xs text-gray-400 mt-2" id="progress-note">
+                {% if group.status == 'completed' %}
+                    🎉 All subtasks completed! Credits have been awarded.
+                {% else %}
+                    Complete all {{ group.total_subtasks }} subtasks to earn {{ group.credits }} credits.
+                {% endif %}
+            </p>
+        </div>
+    </div>
+
+    <!-- Subtask roadmap -->
+    <div class="card p-6">
+        <h2 class="font-semibold text-gray-800 mb-5 flex items-center gap-2">
+            <i class="fas fa-map text-blue-500"></i> Subtask Roadmap
+        </h2>
+        <div id="subtask-list">
+            {% for sub in subtasks %}
+            <div class="subtask-item flex items-start gap-4 {% if sub.status == 'completed' %}done{% endif %}" id="subtask-{{ sub.id }}">
+                <!-- Connector line + bullet -->
+                <div class="flex flex-col items-center flex-shrink-0" style="width:40px">
+                    <button class="check-btn w-9 h-9 rounded-full flex items-center justify-center border-2 cursor-pointer
+                        {% if sub.status == 'completed' %}bg-green-500 border-green-500 text-white{% else %}bg-white border-gray-300 text-gray-300 hover:border-blue-400{% endif %}"
+                        onclick="toggleSubtask({{ sub.id }}, this)"
+                        data-id="{{ sub.id }}"
+                        title="{% if sub.status == 'completed' %}Mark as pending{% else %}Mark as completed{% endif %}">
+                        <i class="fas {% if sub.status == 'completed' %}fa-check{% else %}fa-circle text-xs{% endif %}"></i>
+                    </button>
+                    {% if not loop.last %}
+                    <div class="step-line flex-1 {% if sub.status == 'completed' %}done{% endif %}" style="height:40px; width:2px; margin-top:4px;"></div>
+                    {% endif %}
+                </div>
+
+                <!-- Content -->
+                <div class="flex-1 pb-6 {% if loop.last %}pb-0{% endif %}">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <p class="font-medium text-gray-800 subtask-title">{{ sub.title }}</p>
+                            {% if sub.description %}
+                            <p class="text-sm text-gray-500 mt-0.5">{{ sub.description }}</p>
+                            {% endif %}
+                        </div>
+                        <span class="text-xs text-gray-400 flex-shrink-0 mt-0.5">#{{ loop.index }}</span>
+                    </div>
+                    {% if sub.completed_at %}
+                    <p class="text-xs text-green-600 mt-1">
+                        <i class="fas fa-check-circle mr-1"></i>Completed {{ sub.completed_at.strftime('%b %d, %Y') }}
+                    </p>
+                    {% endif %}
+                </div>
+            </div>
+            {% else %}
+            <p class="text-gray-400 text-sm text-center py-8">No subtasks defined yet.</p>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+const TOGGLE_BASE = '{{ url_for("tasks.group_list") }}'.replace('groups', 'groups');
+const CSRF = '{{ csrf_token() }}';
+
+function toggleSubtask(subtaskId, btn) {
+    const groupId = {{ group.id }};
+    const url = `/tasks/groups/${groupId}/subtask/${subtaskId}/toggle`;
+    btn.disabled = true;
+
+    fetch(url, {
+        method: 'POST',
+        headers: {'X-CSRFToken': CSRF, 'Content-Type': 'application/json'}
+    })
+    .then(r => r.json())
+    .then(data => {
+        const item = document.getElementById('subtask-' + subtaskId);
+        const isCompleted = data.status === 'completed';
+
+        // Update button appearance
+        btn.className = btn.className.replace(/(bg-green-500 border-green-500 text-white|bg-white border-gray-300 text-gray-300 hover:border-blue-400)/g, '');
+        if (isCompleted) {
+            btn.classList.add('bg-green-500', 'border-green-500', 'text-white');
+            btn.innerHTML = '<i class="fas fa-check"></i>';
+            item.classList.add('done');
+        } else {
+            btn.classList.add('bg-white', 'border-gray-300', 'text-gray-300', 'hover:border-blue-400');
+            btn.innerHTML = '<i class="fas fa-circle text-xs"></i>';
+            item.classList.remove('done');
+        }
+
+        // Update progress bar and label
+        document.getElementById('progress-bar').style.width = data.group_progress + '%';
+        document.getElementById('progress-label').textContent =
+            data.completed + '/' + data.total + ' · ' + data.group_progress + '%';
+
+        if (data.group_status === 'completed') {
+            document.getElementById('progress-note').textContent = '🎉 All subtasks completed! Credits have been awarded.';
+        }
+
+        btn.disabled = false;
+    })
+    .catch(err => { console.error(err); btn.disabled = false; });
+}
+</script>
+{% endblock %}

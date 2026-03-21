@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block page_title %}Assign Course{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <a href="{{ url_for('admin.courses') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1"><i class="fas fa-arrow-left text-xs"></i> Back to Courses</a>
+    <div class="card p-6">
+        <h2 class="text-lg font-bold mb-4"><i class="fas fa-user-plus text-blue-500 mr-2"></i>Assign Course to Interns</h2>
+        <form method="POST" class="space-y-5">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Course *</label>
+                <select name="course_id" required class="w-full">
+                    <option value="">Select course...</option>
+                    {% for c in courses %}
+                    <option value="{{ c.id }}">{{ c.title }} ({{ c.credits }} credits)</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">Assign To *</label>
+                <div class="max-h-48 overflow-y-auto border border-gray-200 rounded-lg p-2 space-y-1">
+                    <label class="flex items-center gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer text-sm">
+                        <input type="checkbox" id="select-all" onchange="document.querySelectorAll('[name=intern_ids]').forEach(c=>c.checked=this.checked)">
+                        <span class="font-medium text-gray-600">Select All</span>
+                    </label>
+                    <hr class="my-1">
+                    {% for intern in interns %}
+                    <label class="flex items-center gap-2 p-2 hover:bg-gray-50 rounded cursor-pointer text-sm">
+                        <input type="checkbox" name="intern_ids" value="{{ intern.id }}">
+                        <span>{{ intern.full_name }}</span>
+                        <span class="text-gray-400 text-xs ml-auto">{{ intern.email }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+                    <input type="datetime-local" name="due_date">
+                </div>
+                <div class="flex items-end pb-1">
+                    <label class="flex items-center gap-2 text-sm">
+                        <input type="checkbox" name="is_mandatory" checked>
+                        <span class="font-medium text-gray-700">Mandatory course</span>
+                    </label>
+                </div>
+            </div>
+            <button type="submit" class="btn-primary w-full"><i class="fas fa-paper-plane mr-2"></i>Assign Course</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

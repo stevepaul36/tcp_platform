@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block page_title %}LinkedIn Credit Claim{% endblock %}
+{% block content %}
+<div class="max-w-lg mx-auto space-y-5">
+  <div class="card p-6">
+    <div class="flex items-center gap-3 mb-4">
+      <div class="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center"><i class="fab fa-linkedin text-indigo-600 text-xl"></i></div>
+      <div>
+        <h2 class="font-bold text-gray-900">Earn +3 XP via LinkedIn</h2>
+        <p class="text-xs text-gray-500">Post about your internship, tag our company, submit the link</p>
+      </div>
+    </div>
+    <div class="p-3 bg-blue-50 rounded-xl text-sm text-blue-700 mb-4">
+      <p class="font-medium mb-1">How it works:</p>
+      <ol class="list-decimal pl-4 space-y-0.5 text-xs">
+        <li>Post on LinkedIn about your internship experience</li>
+        <li>Tag the company account in your post</li>
+        <li>Paste the post URL below and submit</li>
+        <li>Your manager will verify and award +3 XP</li>
+      </ol>
+    </div>
+    <form method="POST" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">LinkedIn Post URL *</label>
+        <input type="url" name="post_url" required placeholder="https://www.linkedin.com/posts/…">
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Notes (optional)</label>
+        <input type="text" name="notes" placeholder="Any additional info…">
+      </div>
+      <button type="submit" class="btn-primary w-full py-3"><i class="fab fa-linkedin mr-2"></i>Submit for +3 XP</button>
+    </form>
+  </div>
+  {% if claims %}
+  <div class="card divide-y divide-gray-50">
+    <div class="p-4 border-b border-gray-100"><h3 class="font-semibold text-gray-800">My Claims</h3></div>
+    {% for c in claims %}
+    <div class="p-4 flex items-center gap-3">
+      <a href="{{ c.post_url }}" target="_blank" class="text-sm text-blue-500 hover:underline flex-1 truncate">{{ c.post_url }}</a>
+      <span class="badge badge-{{ c.status }} text-xs flex-shrink-0">{{ c.status|title }}</span>
+      {% if c.credits_awarded %}<span class="text-xs text-yellow-600 font-bold">+{{ c.credits_awarded }} XP</span>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

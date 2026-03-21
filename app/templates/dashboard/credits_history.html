@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block page_title %}XP / Credits History{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-xl font-bold text-gray-900">XP History</h1>
+      <p class="text-sm text-gray-500 mt-0.5">Every credit you've earned on the platform</p>
+    </div>
+    <a href="{{ url_for('dashboard.index') }}" class="btn-secondary text-sm"><i class="fas fa-arrow-left mr-1"></i>Dashboard</a>
+  </div>
+
+  <!-- Total XP card -->
+  <div class="card p-5 mb-6 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100">
+    <div class="flex items-center gap-4">
+      <div class="w-14 h-14 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0">
+        <i class="fas fa-coins text-white text-xl"></i>
+      </div>
+      <div>
+        <p class="text-3xl font-extrabold text-blue-700">{{ total_xp }} <span class="text-base font-normal text-blue-400">XP</span></p>
+        <p class="text-sm text-gray-500">Total credits in your account</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Event list -->
+  {% if events %}
+  <div class="card divide-y divide-gray-50">
+    {% for e in events %}
+    <a href="{{ e.link }}" class="flex items-center gap-4 p-4 hover:bg-gray-50 transition-colors">
+      <div class="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0
+        {% if e.color == 'blue'   %}bg-blue-100
+        {% elif e.color == 'green'  %}bg-green-100
+        {% elif e.color == 'purple' %}bg-purple-100
+        {% elif e.color == 'indigo' %}bg-indigo-100
+        {% else %}bg-gray-100{% endif %}">
+        <i class="fas {{ e.icon }} text-sm
+          {% if e.color == 'blue'   %}text-blue-500
+          {% elif e.color == 'green'  %}text-green-500
+          {% elif e.color == 'purple' %}text-purple-500
+          {% elif e.color == 'indigo' %}text-indigo-500
+          {% else %}text-gray-500{% endif %}"></i>
+      </div>
+      <div class="flex-1 min-w-0">
+        <p class="text-sm font-medium text-gray-800 truncate">{{ e.title }}</p>
+        <p class="text-xs text-gray-400 mt-0.5">
+          {% if e.date %}{{ e.date.strftime('%b %d, %Y %H:%M') }}{% else %}—{% endif %}
+        </p>
+      </div>
+      <span class="text-sm font-bold text-green-600 flex-shrink-0">+{{ e.xp }} XP</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  {% else %}
+  <div class="card text-center py-20 text-gray-400">
+    <i class="fas fa-coins text-4xl mb-4"></i>
+    <p class="font-medium">No XP earned yet</p>
+    <p class="text-sm mt-1">Complete courses, tasks, and contribute to start earning credits.</p>
+    <a href="{{ url_for('courses.index') }}" class="btn-primary text-sm mt-4 inline-block">Browse Courses</a>
+  </div>
+  {% endif %}
+
+  <!-- Tip -->
+  <p class="text-center text-xs text-gray-400 mt-6">
+    Credits are used to qualify for your internship certificate.<br>
+    Need to adjust your credits? <a href="{{ url_for('tickets.create') }}" class="text-blue-500 hover:underline">Open a support ticket</a>.
+  </p>
+</div>
+{% endblock %}

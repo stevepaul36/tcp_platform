@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Verify Certificate - {{ platform_name }}{% endblock %}
+{% block auth_content %}
+<div class="w-full max-w-md">
+    <div class="text-center mb-8"><h1 class="text-3xl font-bold text-white">Verify Certificate</h1>
+    <p class="text-blue-200 mt-2">Enter the verification token to check authenticity</p></div>
+    <div class="bg-white rounded-2xl shadow-2xl p-8">
+        <form method="POST" class="space-y-4 mb-6">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="text" name="token" placeholder="Enter verification token" value="{{ token or '' }}" required>
+            <button type="submit" class="w-full btn-primary py-3 text-center block">Verify</button>
+        </form>
+        {% if result %}
+        {% if result.valid %}
+        <div class="p-5 bg-green-50 rounded-xl border border-green-200">
+            <div class="flex items-center gap-2 mb-3"><i class="fas fa-check-circle text-green-500 text-xl"></i><span class="font-bold text-green-700">Valid Certificate</span></div>
+            <div class="space-y-1 text-sm text-gray-600">
+                <p><strong>Name:</strong> {{ result.name }}</p>
+                <p><strong>Certificate:</strong> {{ result.certificate_number }}</p>
+                <p><strong>Issued:</strong> {{ result.issued_at.strftime('%B %d, %Y') }}</p>
+                <p><strong>Credits:</strong> {{ result.credits }} · <strong>Courses:</strong> {{ result.courses }} · <strong>Tasks:</strong> {{ result.tasks }}</p>
+            </div>
+        </div>
+        {% else %}
+        <div class="p-5 bg-red-50 rounded-xl border border-red-200 text-center">
+            <i class="fas fa-times-circle text-red-500 text-xl mb-2"></i>
+            <p class="font-bold text-red-700">Invalid or Expired Token</p>
+        </div>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block page_title %}Task Groups{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h1 class="text-2xl font-bold text-gray-900">Task Groups</h1>
+    <a href="{{ url_for('admin.create_task_group') }}" class="btn-primary">
+        <i class="fas fa-plus mr-1"></i> New Task Group
+    </a>
+</div>
+<div class="card overflow-hidden">
+    <table class="w-full text-sm">
+        <thead class="bg-gray-50 border-b border-gray-200">
+            <tr>
+                <th class="text-left p-4 font-semibold text-gray-600">Title</th>
+                <th class="text-left p-4 font-semibold text-gray-600">Intern</th>
+                <th class="text-left p-4 font-semibold text-gray-600">Progress</th>
+                <th class="text-left p-4 font-semibold text-gray-600">Priority</th>
+                <th class="text-left p-4 font-semibold text-gray-600">Due</th>
+                <th class="p-4"></th>
+            </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-50">
+            {% for g in groups %}
+            <tr class="hover:bg-gray-50 transition">
+                <td class="p-4">
+                    <a href="{{ url_for('admin.view_task_group', group_id=g.id) }}" class="font-medium text-blue-600 hover:underline">{{ g.title }}</a>
+                </td>
+                <td class="p-4 text-gray-600">{{ g.intern.full_name }}</td>
+                <td class="p-4">
+                    <div class="flex items-center gap-2">
+                        <div class="progress-bar w-20"><div class="progress-fill" style="width:{{ g.progress_pct }}%"></div></div>
+                        <span class="text-xs text-gray-500">{{ g.completed_subtasks }}/{{ g.total_subtasks }}</span>
+                    </div>
+                </td>
+                <td class="p-4"><span class="badge badge-{{ g.priority }}">{{ g.priority|title }}</span></td>
+                <td class="p-4 text-gray-400 text-xs">
+                    {% if g.due_date %}{{ g.due_date.strftime('%b %d, %Y') }}{% else %}—{% endif %}
+                </td>
+                <td class="p-4 text-right">
+                    <a href="{{ url_for('admin.view_task_group', group_id=g.id) }}" class="btn-secondary text-xs">View</a>
+                </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="p-8 text-center text-gray-400">No task groups yet.</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block page_title %}Complete Payment{% endblock %}
+{% block content %}
+<div class="max-w-md mx-auto">
+  <div class="card p-6">
+    <div class="text-center mb-6">
+      <div class="w-14 h-14 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-3">
+        <i class="fas fa-credit-card text-blue-600 text-xl"></i>
+      </div>
+      <h2 class="text-xl font-bold text-gray-900">Complete Payment</h2>
+      <p class="text-sm text-gray-500 mt-1">Secure payment via Razorpay</p>
+    </div>
+
+    <!-- Order summary -->
+    <div class="bg-gray-50 rounded-xl p-4 mb-6">
+      <div class="flex justify-between items-center mb-2">
+        <span class="text-sm text-gray-600">
+          {% if eligibility.pay_type == 'contribution_fee' %}Contribution Submission Fee
+          {% else %}Contribution Retry Fee{% endif %}
+        </span>
+        <span class="font-bold text-gray-900">₹{{ "%.2f"|format(amount) }}</span>
+      </div>
+      <div class="flex justify-between items-center text-xs text-gray-400">
+        <span>Contribution: {{ title[:40] }}{% if title|length > 40 %}…{% endif %}</span>
+      </div>
+    </div>
+
+    <!-- Razorpay pay button -->
+    {% if key_id and not key_id.startswith('dummy') %}
+    <button id="rzp-button" class="btn-primary w-full py-3 text-center">
+      <i class="fas fa-shield-alt mr-2"></i>Pay ₹{{ "%.2f"|format(amount) }} Securely
+    </button>
+
+    <!-- Hidden form posted after Razorpay success -->
+    <form id="rzp-form" method="POST" action="{{ url_for('contributions.payment_success') }}" class="hidden">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="razorpay_order_id"   id="rzp_order_id"  value="{{ order_id }}">
+      <input type="hidden" name="razorpay_payment_id" id="rzp_payment_id">
+      <input type="hidden" name="razorpay_signature"  id="rzp_signature">
+      <input type="hidden" name="title"             value="{{ title }}">
+      <input type="hidden" name="description"       value="{{ description }}">
+      <input type="hidden" name="contribution_type" value="{{ contribution_type }}">
+      <input type="hidden" name="url_val"           value="{{ url_val }}">
+      <input type="hidden" name="file_path"         value="{{ file_path }}">
+      <input type="hidden" name="original_filename" value="{{ original_filename }}">
+      <input type="hidden" name="pay_type"          value="{{ eligibility.pay_type }}">
+      <input type="hidden" name="pay_amount"        value="{{ amount }}">
+    </form>
+
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <script>
+    document.getElementById('rzp-button').addEventListener('click', function() {
+      const options = {
+        key:         '{{ key_id }}',
+        amount:      {{ (amount * 100)|int }},
+        currency:    'INR',
+        name:        '{{ platform_name }}',
+        description: '{{ eligibility.pay_type|replace("_"," ")|title }}',
+        order_id:    '{{ order_id }}',
+        prefill: {
+          name:  '{{ current_user.full_name }}',
+          email: '{{ current_user.email }}',
+        },
+        theme: { color: '#2563eb' },
+        handler: function(resp) {
+          document.getElementById('rzp_payment_id').value = resp.razorpay_payment_id;
+          document.getElementById('rzp_signature').value  = resp.razorpay_signature;
+          document.getElementById('rzp-form').submit();
+        },
+        modal: {
+          ondismiss: function() {
+            window.location = '{{ url_for("contributions.payment_failed") }}';
+          }
+        }
+      };
+      const rzp = new Razorpay(options);
+      rzp.open();
+    });
+    </script>
+
+    {% else %}
+    <!-- Dev/test mode: Razorpay not configured, simulate payment -->
+    <div class="mb-4 p-3 bg-yellow-50 border border-yellow-200 rounded-xl text-xs text-yellow-700">
+      <i class="fas fa-info-circle mr-1"></i>
+      <strong>Dev mode:</strong> Razorpay not configured. Click below to simulate payment.
+    </div>
+    <form method="POST" action="{{ url_for('contributions.payment_success') }}">
+      <input type="hidden" name="csrf_token"           value="{{ csrf_token() }}">
+      <input type="hidden" name="razorpay_order_id"    value="{{ order_id }}">
+      <input type="hidden" name="razorpay_payment_id"  value="pay_dev_{{ range(10000,99999)|random }}">
+      <input type="hidden" name="razorpay_signature"   value="dev_sig">
+      <input type="hidden" name="title"             value="{{ title }}">
+      <input type="hidden" name="description"       value="{{ description }}">
+      <input type="hidden" name="contribution_type" value="{{ contribution_type }}">
+      <input type="hidden" name="url_val"           value="{{ url_val }}">
+      <input type="hidden" name="file_path"         value="{{ file_path }}">
+      <input type="hidden" name="original_filename" value="{{ original_filename }}">
+      <input type="hidden" name="pay_type"          value="{{ eligibility.pay_type }}">
+      <input type="hidden" name="pay_amount"        value="{{ amount }}">
+      <button type="submit" class="btn-primary w-full py-3">
+        <i class="fas fa-flask mr-2"></i>Simulate Payment (Dev)
+      </button>
+    </form>
+    {% endif %}
+
+    <p class="text-center text-xs text-gray-400 mt-4">
+      <a href="{{ url_for('contributions.payment_failed') }}" class="hover:underline">Cancel</a>
+    </p>
+  </div>
+</div>
+{% endblock %}

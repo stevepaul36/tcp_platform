@@ -1,0 +1,375 @@
+{% extends "base.html" %}
+{% block page_title %}{{ group.title }}{% endblock %}
+
+{% block extra_head %}
+<style>
+/* ── Layout ── */
+.player-layout {
+  display: grid;
+  grid-template-columns: 1fr 360px;
+  gap: 0;
+  height: calc(100vh - 64px);
+  margin: -24px;
+  overflow: hidden;
+}
+.player-main   { overflow-y: auto; background: #0f172a; }
+.player-sidebar{ overflow-y: auto; background: #fff; border-left: 1px solid #e5e7eb; }
+
+/* ── Video ── */
+.video-wrap { position:relative; width:100%; padding-bottom:56.25%; background:#000; }
+.video-wrap iframe, .video-wrap video {
+  position:absolute; top:0; left:0; width:100%; height:100%; border:none;
+}
+
+/* ── Progress bar ── */
+.vid-progress { height:3px; background:#334155; }
+.vid-progress-fill { height:100%; background:#3b82f6; transition:width .3s; }
+
+/* ── Sidebar ── */
+.sidebar-header { padding:16px 20px; border-bottom:1px solid #f1f5f9; position:sticky; top:0; background:#fff; z-index:10; }
+.module-item {
+  display:flex; align-items:center; gap:12px;
+  padding:12px 20px; cursor:pointer; border-bottom:1px solid #f8fafc;
+  transition:background .15s; text-decoration:none; color:inherit;
+}
+.module-item:hover { background:#f0f9ff; }
+.module-item.active { background:#eff6ff; border-left:3px solid #3b82f6; }
+.module-item.done   { background:#f0fdf4; }
+.module-icon {
+  width:32px; height:32px; border-radius:50%; display:flex; align-items:center;
+  justify-content:center; font-size:13px; flex-shrink:0;
+}
+.module-icon.done    { background:#dcfce7; color:#16a34a; }
+.module-icon.active  { background:#dbeafe; color:#2563eb; }
+.module-icon.partial { background:#fef3c7; color:#d97706; }
+.module-icon.locked  { background:#f3f4f6; color:#9ca3af; }
+
+/* ── Info panel ── */
+.info-panel { background:#fff; padding:24px 28px; }
+
+/* ── Completion banner ── */
+.completion-banner {
+  background: linear-gradient(135deg, #064e3b, #065f46);
+  color:#fff; padding:20px 28px; border-radius:0;
+}
+
+/* ── Mobile ── */
+@media(max-width:900px){
+  .player-layout { grid-template-columns:1fr; height:auto; }
+  .player-sidebar { max-height:50vh; }
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="player-layout">
+
+  <!-- ══════════════ LEFT: VIDEO + INFO ══════════════ -->
+  <div class="player-main">
+
+    <!-- Video -->
+    <div class="video-wrap" id="video-container">
+      {% set vid = active_course.video_url %}
+      {% if 'youtube.com' in vid or 'youtu.be' in vid %}
+        {% set vid_id = vid.split('v=')[-1].split('&')[0] if 'v=' in vid else vid.split('/')[-1].split('?')[0] %}
+        <div id="yt-player" data-video-id="{{ vid_id }}"></div>
+      {% elif 'vimeo.com' in vid %}
+        {% set vim_id = vid.split('/')[-1].split('?')[0] %}
+        <iframe src="https://player.vimeo.com/video/{{ vim_id }}?api=1" id="vimeo-player"
+                allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+      {% else %}
+        <video controls id="html-video"><source src="{{ vid }}"></video>
+      {% endif %}
+    </div>
+
+    <!-- Progress strip -->
+    <div class="vid-progress">
+      <div class="vid-progress-fill" id="vid-prog-fill"
+           style="width:{{ (active_progress.watch_percentage if active_progress else 0)|int }}%"></div>
+    </div>
+
+    <!-- Info panel -->
+    {% if group_completion %}
+    <div class="completion-banner">
+      <div class="flex items-center gap-3">
+        <i class="fas fa-graduation-cap text-3xl text-green-300"></i>
+        <div>
+          <p class="font-bold text-lg">🎓 Learning Path Complete!</p>
+          <p class="text-green-200 text-sm mt-0.5">
+            You've completed all {{ total }} modules of "{{ group.title }}"
+            {% if group_completion.credits_awarded %} and earned {{ group_completion.credits_awarded }} bonus XP{% endif %}.
+          </p>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="info-panel">
+      <!-- Breadcrumb -->
+      <div class="flex items-center gap-2 text-xs text-gray-400 mb-3">
+        <a href="{{ url_for('courses.groups') }}" class="hover:text-blue-500">Learning Paths</a>
+        <i class="fas fa-chevron-right text-gray-300"></i>
+        <a href="{{ url_for('courses.view_group', group_id=group.id) }}" class="hover:text-blue-500">{{ group.title }}</a>
+        <i class="fas fa-chevron-right text-gray-300"></i>
+        <span class="text-gray-600">{{ active_course.title }}</span>
+      </div>
+
+      <!-- Module title + status -->
+      <div class="flex items-start justify-between gap-4 mb-4">
+        <div>
+          <h1 class="text-xl font-bold text-gray-900">{{ active_course.title }}</h1>
+          <div class="flex items-center gap-3 mt-1.5 flex-wrap text-sm">
+            <span class="badge badge-{{ active_course.difficulty }}">{{ active_course.difficulty|title }}</span>
+            <span class="text-gray-400"><i class="far fa-clock mr-1"></i>{{ active_course.duration_minutes }} min</span>
+            <span class="text-yellow-600 font-medium"><i class="fas fa-coins mr-1"></i>{{ active_course.credits }} XP</span>
+            <span class="text-gray-400">Module {{ active_idx + 1 }} of {{ total }}</span>
+          </div>
+        </div>
+        {% if active_progress and active_progress.completed %}
+        <span class="badge badge-approved flex-shrink-0 px-3 py-1.5">
+          <i class="fas fa-check-circle mr-1"></i>Completed
+        </span>
+        {% endif %}
+      </div>
+
+      <!-- Module progress -->
+      <div class="bg-gray-50 rounded-xl p-4 mb-5">
+        <div class="flex justify-between text-sm mb-1.5">
+          <span class="text-gray-600 font-medium">Module Progress</span>
+          <span class="font-bold text-gray-800" id="prog-text">{{ (active_progress.watch_percentage if active_progress else 0)|int }}%</span>
+        </div>
+        <div class="progress-bar h-2">
+          <div class="progress-fill" id="prog-bar" style="width:{{ (active_progress.watch_percentage if active_progress else 0) }}%"></div>
+        </div>
+        <p class="text-xs text-gray-400 mt-1.5" id="prog-note">
+          {% if active_progress and active_progress.completed %}Module completed — credits awarded!
+          {% else %}Watch at least 90% to complete and earn {{ active_course.credits }} XP.{% endif %}
+        </p>
+      </div>
+
+      <!-- Description -->
+      {% if active_course.description %}
+      <p class="text-gray-600 text-sm leading-relaxed mb-5">{{ active_course.description }}</p>
+      {% endif %}
+
+      <!-- Prev / Next navigation -->
+      <div class="flex items-center justify-between pt-4 border-t border-gray-100">
+        {% if prev_course %}
+        <a href="{{ url_for('courses.view_group', group_id=group.id, module=prev_course.id) }}"
+           class="flex items-center gap-2 btn-secondary text-sm">
+          <i class="fas fa-arrow-left"></i> Previous
+        </a>
+        {% else %}<span></span>{% endif %}
+
+        {% if next_course %}
+        <a href="{{ url_for('courses.view_group', group_id=group.id, module=next_course.id) }}"
+           class="flex items-center gap-2 btn-primary text-sm" id="next-btn">
+          Next <i class="fas fa-arrow-right"></i>
+        </a>
+        {% else %}
+        <a href="{{ url_for('courses.groups') }}" class="flex items-center gap-2 btn-primary text-sm">
+          <i class="fas fa-th-large mr-1"></i>All Paths
+        </a>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ RIGHT: SIDEBAR ══════════════ -->
+  <div class="player-sidebar">
+    <div class="sidebar-header">
+      <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Learning Path</p>
+      <h2 class="font-bold text-gray-900 text-sm leading-tight">{{ group.title }}</h2>
+      <!-- Overall progress -->
+      <div class="mt-3">
+        <div class="flex justify-between text-xs text-gray-500 mb-1">
+          <span>{{ completed }}/{{ total }} completed</span>
+          <span class="font-bold text-gray-700">{{ pct }}%</span>
+        </div>
+        <div class="progress-bar h-1.5">
+          <div class="progress-fill" style="width:{{ pct }}%"></div>
+        </div>
+        {% if group.credits %}
+        <p class="text-xs text-gray-400 mt-1"><i class="fas fa-gift mr-1 text-purple-400"></i>{{ group.credits }} bonus XP on completion</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Module list -->
+    {% for course in courses %}
+    {% set prog   = progress_map.get(course.id) %}
+    {% set wp     = (prog.watch_percentage if prog else 0)|int %}
+    {% set done   = prog and prog.completed %}
+    {% set is_act = course.id == active_course.id %}
+    <a href="{{ url_for('courses.view_group', group_id=group.id, module=course.id) }}"
+       class="module-item {% if is_act %}active{% elif done %}done{% endif %}">
+
+      <div class="module-icon {% if done %}done{% elif is_act %}active{% elif wp > 0 %}partial{% else %}locked{% endif %}">
+        <i class="fas {% if done %}fa-check{% elif is_act %}fa-play{% elif wp > 0 %}fa-hourglass-half{% else %}fa-lock{% endif %}"></i>
+      </div>
+
+      <div class="flex-1 min-w-0">
+        <p class="text-sm font-medium text-gray-800 leading-tight truncate">
+          <span class="text-gray-400 mr-1">{{ loop.index }}.</span>{{ course.title }}
+        </p>
+        <div class="flex items-center gap-2 mt-0.5">
+          <span class="text-xs text-gray-400"><i class="far fa-clock mr-0.5"></i>{{ course.duration_minutes }}m</span>
+          <span class="text-xs text-yellow-500 font-medium">+{{ course.credits }}XP</span>
+          {% if not done and wp > 0 %}
+          <span class="text-xs text-blue-500">{{ wp }}%</span>
+          {% endif %}
+        </div>
+        {% if not done and wp > 0 %}
+        <div class="mt-1 bg-gray-200 rounded-full h-1">
+          <div class="bg-blue-400 h-1 rounded-full" style="width:{{ wp }}%"></div>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if done %}
+      <i class="fas fa-check-circle text-green-500 text-sm flex-shrink-0"></i>
+      {% elif is_act %}
+      <i class="fas fa-play-circle text-blue-500 text-sm flex-shrink-0"></i>
+      {% endif %}
+    </a>
+    {% endfor %}
+  </div><!-- /sidebar -->
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function() {
+  const UPDATE_URL = '{{ url_for("courses.update_progress", course_id=active_course.id) }}';
+  const CSRF       = '{{ csrf_token() }}';
+  let curPct       = {{ (active_progress.watch_percentage if active_progress else 0)|float }};
+  let isCompleted  = {{ 'true' if (active_progress and active_progress.completed) else 'false' }};
+  let lastSaved    = curPct;
+  let pendingSave  = null;
+
+  function updateUI(pct) {
+    pct = Math.min(Math.round(pct), 100);
+    document.getElementById('prog-text').textContent = pct + '%';
+    document.getElementById('prog-bar').style.width  = pct + '%';
+    document.getElementById('vid-prog-fill').style.width = pct + '%';
+  }
+
+  function saveProgress(pct, force) {
+    pct = Math.min(Math.round(pct), 100);
+    // Always save at 100%, or when forced, or when meaningfully advanced
+    if (!force && pct < 100 && pct <= lastSaved) { pendingSave = pct; return; }
+    pendingSave = null;
+    lastSaved   = pct;
+    updateUI(pct);
+
+    fetch(UPDATE_URL, {
+      method:  'POST',
+      headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+      body:    JSON.stringify({percentage: pct}),
+      keepalive: true,
+    })
+    .then(r => r.json())
+    .then(data => {
+      if (data.completed && !isCompleted) {
+        isCompleted = true;
+        document.getElementById('prog-note').textContent = 'Module completed — credits awarded!';
+        // Brief pause then auto-advance to next module if available
+        {% if next_course %}
+        setTimeout(() => {
+          window.location = '{{ url_for("courses.view_group", group_id=group.id, module=next_course.id) }}';
+        }, 2000);
+        {% else %}
+        setTimeout(() => location.reload(), 1500);
+        {% endif %}
+      }
+      if (data.group_completed) {
+        console.log('Group completed!', data.group_completed);
+      }
+    })
+    .catch(err => console.warn('Progress save failed:', err));
+  }
+
+  // Flush on unload
+  window.addEventListener('beforeunload', () => {
+    if (pendingSave !== null && pendingSave > lastSaved)
+      saveProgress(pendingSave, true);
+  });
+  window.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && pendingSave !== null)
+      saveProgress(pendingSave, true);
+  });
+
+  // ── YouTube ──────────────────────────────────────
+  const ytEl = document.getElementById('yt-player');
+  if (ytEl) {
+    window.onYouTubeIframeAPIReady = function() {
+      const player = new YT.Player('yt-player', {
+        videoId: ytEl.dataset.videoId, width: '100%', height: '100%',
+        playerVars: {rel:0, modestbranding:1},
+        events: {
+          onStateChange(e) {
+            if (e.data === YT.PlayerState.ENDED) {
+              saveProgress(100, true);  // force=true: guaranteed save
+            } else if (e.data === YT.PlayerState.PAUSED) {
+              try {
+                const d = player.getDuration(), c = player.getCurrentTime();
+                if (d > 0) saveProgress((c/d)*100, false);
+              } catch(_) {}
+            }
+          }
+        }
+      });
+      setInterval(() => {
+        try {
+          if (player.getPlayerState && player.getPlayerState() === YT.PlayerState.PLAYING) {
+            const d = player.getDuration(), c = player.getCurrentTime();
+            if (d > 0) { const p = (c/d)*100; pendingSave = p; if (p > lastSaved+2) saveProgress(p, false); }
+          }
+        } catch(_) {}
+      }, 5000);
+    };
+    const s = document.createElement('script');
+    s.src = 'https://www.youtube.com/iframe_api';
+    document.head.appendChild(s);
+  }
+
+  // ── Vimeo ─────────────────────────────────────────
+  const vimeoEl = document.getElementById('vimeo-player');
+  if (vimeoEl) {
+    const s = document.createElement('script');
+    s.src = 'https://player.vimeo.com/api/player.js';
+    s.onload = function() {
+      const player = new Vimeo.Player(vimeoEl);
+      player.on('pause', () => {
+        Promise.all([player.getCurrentTime(), player.getDuration()]).then(([c,d]) => {
+          if (d > 0) saveProgress((c/d)*100, false);
+        }).catch(()=>{});
+      });
+      player.on('ended', () => { saveProgress(100, true); });
+      setInterval(() => {
+        Promise.all([player.getCurrentTime(), player.getDuration()]).then(([c,d]) => {
+          if (d > 0) { const p=(c/d)*100; pendingSave=p; if(p>lastSaved+2) saveProgress(p,false); }
+        }).catch(()=>{});
+      }, 5000);
+    };
+    document.head.appendChild(s);
+  }
+
+  // ── HTML5 ────────────────────────────────────────
+  const htmlV = document.getElementById('html-video');
+  if (htmlV) {
+    htmlV.addEventListener('pause',  () => { if (htmlV.duration > 0) saveProgress((htmlV.currentTime/htmlV.duration)*100, false); });
+    htmlV.addEventListener('ended',  () => saveProgress(100, true));
+    setInterval(() => {
+      if (!htmlV.paused && htmlV.duration > 0) {
+        const p = (htmlV.currentTime/htmlV.duration)*100;
+        pendingSave = p;
+        if (p > lastSaved+2) saveProgress(p, false);
+      }
+    }, 5000);
+  }
+
+  updateUI(curPct);
+})();
+</script>
+{% endblock %}

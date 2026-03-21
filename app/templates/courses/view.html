@@ -1,0 +1,232 @@
+{% extends "base.html" %}
+{% block page_title %}{{ course.title }}{% endblock %}
+{% block extra_head %}
+<style>
+    .video-block { position: relative; width: 100%; padding-bottom: 56.25%; background: #000; border-radius: 12px 12px 0 0; overflow: hidden; }
+    .video-block iframe, .video-block video { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; }
+    .video-overlay { position: absolute; bottom: 0; left: 0; right: 0; padding: 12px 16px; background: linear-gradient(transparent, rgba(0,0,0,0.65)); color: #fff; z-index: 10; pointer-events: none; }
+    .tracking-indicator { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; }
+    .tracking-active { background: rgba(16,185,129,0.25); color: #34d399; }
+    .tracking-paused { background: rgba(251,191,36,0.25); color: #fbbf24; }
+    .prereq-card { border-left: 3px solid var(--warning); }
+</style>
+{% endblock %}
+{% block content %}
+<div class="max-w-4xl mx-auto">
+    <a href="{{ url_for('courses.index') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1"><i class="fas fa-arrow-left text-xs"></i> Back to Courses</a>
+
+    {% if course.prerequisites %}
+    {% set ns = namespace(incomplete=[]) %}
+    {% for prereq in course.prerequisites %}
+        {% set prog = prereq.progress.filter_by(user_id=current_user.id, completed=True).first() %}
+        {% if not prog %}{% set ns.incomplete = ns.incomplete + [prereq] %}{% endif %}
+    {% endfor %}
+    {% if ns.incomplete %}
+    <div class="card prereq-card p-4 mb-4">
+        <p class="text-sm font-semibold text-yellow-700 mb-2"><i class="fas fa-exclamation-triangle mr-2"></i>Prerequisites Required</p>
+        <div class="flex flex-wrap gap-2">
+            {% for p in ns.incomplete %}
+            <a href="{{ url_for('courses.view', course_id=p.id) }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 bg-yellow-50 border border-yellow-200 rounded-lg text-sm text-yellow-800 hover:bg-yellow-100"><i class="fas fa-play-circle text-xs"></i> {{ p.title }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    <div class="card overflow-hidden">
+        <div class="video-block" id="video-container">
+            {% set vid = course.video_url %}
+            {% if 'youtube.com' in vid or 'youtu.be' in vid %}
+                {% set vid_id = vid.split('v=')[-1].split('&')[0] if 'v=' in vid else vid.split('/')[-1].split('?')[0] %}
+                <div id="yt-player" data-video-id="{{ vid_id }}"></div>
+            {% elif 'vimeo.com' in vid %}
+                {% set vim_id = vid.split('/')[-1].split('?')[0] %}
+                <iframe src="https://player.vimeo.com/video/{{ vim_id }}?api=1" id="vimeo-player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe>
+            {% else %}
+                <video controls id="html-video"><source src="{{ vid }}"></video>
+            {% endif %}
+            <div class="video-overlay">
+                <div class="flex items-center justify-between">
+                    <span id="tracking-badge" class="tracking-indicator tracking-paused"><span style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block;"></span><span id="tracking-text">Paused</span></span>
+                    <span class="text-xs opacity-80">{{ course.duration_minutes }} min</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-6">
+            <div class="flex items-start justify-between mb-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-gray-900">{{ course.title }}</h1>
+                    <div class="flex items-center gap-3 mt-2 flex-wrap">
+                        <span class="badge badge-{{ course.difficulty }}">{{ course.difficulty|title }}</span>
+                        <span class="text-sm text-gray-400"><i class="far fa-clock mr-1"></i>{{ course.duration_minutes }} min</span>
+                        <span class="text-sm font-medium text-yellow-600"><i class="fas fa-coins mr-1"></i>{{ course.credits }} credits</span>
+                        <span class="text-sm text-gray-400"><i class="fas fa-layer-group mr-1"></i>{{ course.category }}</span>
+                    </div>
+                </div>
+                {% if progress and progress.completed %}
+                <span class="badge badge-completed text-base px-4 py-1.5"><i class="fas fa-check-circle mr-1"></i>Completed</span>
+                {% endif %}
+            </div>
+            <p class="text-gray-600 leading-relaxed mb-5">{{ course.description }}</p>
+            <div class="bg-gray-50 rounded-xl p-4">
+                <div class="flex justify-between text-sm mb-2">
+                    <span class="text-gray-600 font-medium">Your Progress</span>
+                    <span class="font-bold text-gray-800" id="progress-text">{{ (progress.watch_percentage if progress else 0)|int }}%</span>
+                </div>
+                <div class="progress-bar"><div class="progress-fill" id="progress-bar-fill" style="width:{{ (progress.watch_percentage if progress else 0) }}%"></div></div>
+                <p class="text-xs text-gray-400 mt-2" id="progress-note">{% if progress and progress.completed %}Course completed! Credits awarded.{% else %}Watch at least 90% to complete and earn {{ course.credits }} credits.{% endif %}</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block extra_scripts %}
+<script>
+(function() {
+    const UPDATE_URL = '{{ url_for("courses.update_progress", course_id=course.id) }}';
+    const CSRF = '{{ csrf_token() }}';
+    let currentProgress = {{ (progress.watch_percentage if progress else 0)|float }};
+    let isCompleted = {{ 'true' if (progress and progress.completed) else 'false' }};
+    let lastSaved = currentProgress;
+    let pendingSave = null;   // track latest unsaved pct
+
+    function updateUI(pct) {
+        pct = Math.round(pct);
+        document.getElementById('progress-text').textContent = pct + '%';
+        document.getElementById('progress-bar-fill').style.width = pct + '%';
+    }
+
+    function setTracking(on) {
+        const b = document.getElementById('tracking-badge'), t = document.getElementById('tracking-text');
+        b.className = 'tracking-indicator ' + (on ? 'tracking-active' : 'tracking-paused');
+        t.textContent = on ? 'Tracking' : 'Paused';
+    }
+
+    function saveProgress(pct, force) {
+        pct = Math.min(Math.round(pct), 100);
+        if (!force && pct <= lastSaved && pct < 100) { pendingSave = pct; return; }
+        pendingSave = null;
+        lastSaved = pct;
+        currentProgress = pct;
+        updateUI(pct);
+
+        const payload = JSON.stringify({percentage: pct});
+        // Use sendBeacon on page-unload (guaranteed delivery); fetch otherwise
+        const sent = (typeof navigator.sendBeacon !== 'undefined' && force)
+            ? navigator.sendBeacon(UPDATE_URL + '?_csrf=' + CSRF, new Blob([payload], {type: 'application/json'}))
+            : null;
+        if (!sent) {
+            fetch(UPDATE_URL, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json', 'X-CSRFToken': CSRF},
+                body: payload,
+                keepalive: true
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.completed && !isCompleted) {
+                    isCompleted = true;
+                    document.getElementById('progress-note').textContent = 'Course completed! Credits awarded.';
+                    setTimeout(() => location.reload(), 1500);
+                }
+            })
+            .catch(err => console.warn('Progress save failed:', err));
+        }
+    }
+
+    // Save any pending progress when the user navigates away
+    window.addEventListener('beforeunload', function() {
+        if (pendingSave !== null && pendingSave > lastSaved) {
+            saveProgress(pendingSave, true);
+        }
+    });
+    window.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'hidden' && pendingSave !== null) {
+            saveProgress(pendingSave, true);
+        }
+    });
+
+    // ── YouTube ──
+    const ytEl = document.getElementById('yt-player');
+    if (ytEl) {
+        const videoId = ytEl.dataset.videoId;
+        window.onYouTubeIframeAPIReady = function() {
+            const player = new YT.Player('yt-player', {
+                videoId: videoId, width: '100%', height: '100%',
+                playerVars: { rel: 0, modestbranding: 1 },
+                events: {
+                    onStateChange: function(e) {
+                        setTracking(e.data === YT.PlayerState.PLAYING);
+                        // Force 100% on ENDED — fixes the 99% stuck bug
+                        if (e.data === YT.PlayerState.ENDED) {
+                            saveProgress(100, true);
+                        }
+                        // Save immediately on pause so navigation captures progress
+                        else if (e.data === YT.PlayerState.PAUSED) {
+                            try {
+                                const d = player.getDuration(), c = player.getCurrentTime();
+                                if (d > 0) saveProgress((c / d) * 100, false);
+                            } catch(ex) {}
+                        }
+                    }
+                }
+            });
+            setInterval(() => {
+                try {
+                    if (player.getPlayerState && player.getPlayerState() === YT.PlayerState.PLAYING) {
+                        const d = player.getDuration(), c = player.getCurrentTime();
+                        if (d > 0) { const p = (c / d) * 100; pendingSave = p; if (p > lastSaved + 2) saveProgress(p, false); }
+                    }
+                } catch(ex) {}
+            }, 5000);
+        };
+        const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; document.head.appendChild(s);
+    }
+
+    // ── Vimeo ──
+    const vimeoEl = document.getElementById('vimeo-player');
+    if (vimeoEl) {
+        const s = document.createElement('script'); s.src = 'https://player.vimeo.com/api/player.js';
+        s.onload = function() {
+            const player = new Vimeo.Player(vimeoEl);
+            player.on('play', () => setTracking(true));
+            player.on('pause', () => {
+                setTracking(false);
+                Promise.all([player.getCurrentTime(), player.getDuration()]).then(([c, d]) => {
+                    if (d > 0) saveProgress((c / d) * 100, false);
+                }).catch(() => {});
+            });
+            player.on('ended', () => { setTracking(false); saveProgress(100, true); });
+            setInterval(() => {
+                Promise.all([player.getCurrentTime(), player.getDuration()]).then(([c, d]) => {
+                    if (d > 0) { const p = (c / d) * 100; pendingSave = p; if (p > lastSaved + 2) saveProgress(p, false); }
+                }).catch(() => {});
+            }, 5000);
+        };
+        document.head.appendChild(s);
+    }
+
+    // ── HTML5 ──
+    const htmlV = document.getElementById('html-video');
+    if (htmlV) {
+        htmlV.addEventListener('play', () => setTracking(true));
+        htmlV.addEventListener('pause', () => {
+            setTracking(false);
+            if (htmlV.duration > 0) saveProgress((htmlV.currentTime / htmlV.duration) * 100, false);
+        });
+        htmlV.addEventListener('ended', () => saveProgress(100, false));
+        setInterval(() => {
+            if (!htmlV.paused && htmlV.duration > 0) {
+                const p = (htmlV.currentTime / htmlV.duration) * 100;
+                pendingSave = p;
+                if (p > lastSaved + 2) saveProgress(p, false);
+            }
+        }, 5000);
+    }
+
+    // Initialise UI to DB value on load
+    updateUI(currentProgress);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block page_title %}{% if group %}Edit{% else %}New{% endif %} Course Group{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <a href="{{ url_for('admin.course_groups') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1">
+        <i class="fas fa-arrow-left text-xs"></i> Back to Course Groups
+    </a>
+    <div class="card p-6">
+        <h1 class="text-xl font-bold text-gray-900 mb-5">{% if group %}Edit{% else %}Create{% endif %} Course Group</h1>
+        <form method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="space-y-5">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Group Title *</label>
+                    <input type="text" name="title" required value="{{ group.title if group else '' }}" placeholder="e.g. Python Fundamentals Track">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                    <textarea name="description" rows="3" placeholder="What this group covers...">{{ group.description if group else '' }}</textarea>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Display Order</label>
+                        <input type="number" name="order" value="{{ group.order if group else 0 }}" min="0">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">Bonus XP on Completion</label>
+                        <input type="number" name="credits" value="{{ group.credits if group else 0 }}" min="0"
+                               placeholder="0" title="Extra XP awarded when ALL modules are done">
+                        <p class="text-xs text-gray-400 mt-1">Awarded once when intern finishes every module in this path.</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-3">
+                        <input type="checkbox" name="is_published" id="is_published" class="w-4 h-4"
+                               {% if not group or group.is_published %}checked{% endif %}>
+                        <label for="is_published" class="text-sm font-medium text-gray-700">Published (visible to interns)</label>
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">
+                        Select Courses <span class="text-gray-400 font-normal">(hold Ctrl/Cmd for multiple)</span>
+                    </label>
+                    <select name="course_ids" multiple size="10" class="h-auto"
+                            style="height:220px; padding:8px;">
+                        {% for course in all_courses %}
+                        <option value="{{ course.id }}"
+                            {% if selected_ids is defined and course.id in selected_ids %}selected{% endif %}>
+                            {{ course.title }} ({{ course.category }}, {{ course.duration_minutes }}min)
+                        </option>
+                        {% endfor %}
+                    </select>
+                    <p class="text-xs text-gray-400 mt-1">The order here is the display order in the group.</p>
+                </div>
+                <div class="flex gap-3 pt-2">
+                    <button type="submit" class="btn-primary">
+                        <i class="fas fa-save mr-1"></i>{% if group %}Save Changes{% else %}Create Group{% endif %}
+                    </button>
+                    <a href="{{ url_for('admin.course_groups') }}" class="btn-secondary">Cancel</a>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

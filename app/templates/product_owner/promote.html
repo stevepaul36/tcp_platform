@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block page_title %}Promote User{% endblock %}
+{% block content %}
+<div class="max-w-lg mx-auto">
+  <div class="card p-6">
+    <h2 class="font-bold text-gray-900 text-lg mb-1"><i class="fas fa-arrow-circle-up text-green-500 mr-2"></i>Promote User</h2>
+    <p class="text-sm text-gray-500 mb-5">Intern → Manager (immediate) · Manager → Product Owner (needs Super Admin)</p>
+    <form method="POST" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">User *</label>
+        <select name="user_id" required id="user-sel" onchange="updateRole(this)">
+          <option value="">— Select user —</option>
+          {% for u in candidates %}<option value="{{ u.id }}" data-role="{{ u.role }}">{{ u.full_name }} ({{ u.role_label() }})</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Promote To *</label>
+        <select name="new_role" id="new-role" required>
+          <option value="">— Select role —</option>
+        </select>
+      </div>
+      <div><label class="block text-sm font-medium text-gray-700 mb-1">Reason / Notes</label><textarea name="reason" rows="3" placeholder="Performance notes, reason for promotion…"></textarea></div>
+      <button type="submit" class="btn-primary w-full py-3">Submit Promotion</button>
+    </form>
+  </div>
+</div>
+<script>
+const roleMap = {'intern':['manager'],'manager':['product_owner']};
+function updateRole(sel){
+  const role = sel.options[sel.selectedIndex]?.dataset.role || '';
+  const nr = document.getElementById('new-role');
+  nr.innerHTML = '<option value="">— Select role —</option>';
+  (roleMap[role]||[]).forEach(r => {
+    const o = document.createElement('option');
+    o.value = r; o.textContent = r.replace('_',' ').replace(/\b\w/g,c=>c.toUpperCase());
+    nr.appendChild(o);
+  });
+}
+</script>
+{% endblock %}

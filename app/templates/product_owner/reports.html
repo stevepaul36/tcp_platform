@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block page_title %}Monthly Reports{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto space-y-6">
+  <div class="card p-6">
+    <h2 class="font-bold text-gray-900 text-lg mb-4"><i class="fas fa-chart-bar text-purple-500 mr-2"></i>Submit Monthly Report</h2>
+    <form method="POST" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="grid grid-cols-2 gap-4">
+        <div><label class="block text-sm font-medium text-gray-700 mb-1">Report Title *</label><input type="text" name="title" required placeholder="e.g. March 2025 Summary"></div>
+        <div><label class="block text-sm font-medium text-gray-700 mb-1">Month *</label><input type="month" name="month" required></div>
+      </div>
+      <div><label class="block text-sm font-medium text-gray-700 mb-1">Summary</label><textarea name="summary" rows="5" placeholder="Key highlights, metrics, issues…"></textarea></div>
+      <button type="submit" class="btn-primary w-full py-3"><i class="fas fa-paper-plane mr-2"></i>Submit to Admin</button>
+    </form>
+  </div>
+  {% if reports %}
+  <div class="card divide-y divide-gray-50">
+    {% for r in reports %}
+    <div class="p-4 flex items-center justify-between gap-3">
+      <div><p class="font-semibold text-gray-800">{{ r.title }}</p><p class="text-xs text-gray-400">{{ r.month }} · {{ r.created_at.strftime('%b %d, %Y') }}</p></div>
+      <span class="text-xs px-2 py-0.5 rounded-full font-medium {% if r.status=='submitted' %}bg-blue-100 text-blue-700{% else %}bg-gray-100 text-gray-600{% endif %}">{{ r.status|title }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

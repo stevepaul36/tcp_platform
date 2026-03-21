@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block page_title %}{{ intern.full_name }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('manager.interns') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1"><i class="fas fa-arrow-left text-xs"></i> My Interns</a>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
+  <!-- Profile card -->
+  <div class="card p-5">
+    <div class="text-center mb-4">
+      <div class="w-16 h-16 rounded-full bg-blue-100 flex items-center justify-center mx-auto text-2xl font-bold text-blue-600">
+        {{ intern.first_name[0] }}{{ intern.last_name[0] }}
+      </div>
+      <h2 class="font-bold text-gray-900 mt-3">{{ intern.full_name }}</h2>
+      <p class="text-xs text-gray-400">{{ intern.email }}</p>
+      {% if intern.suspended %}<span class="inline-block mt-2 px-2 py-0.5 bg-red-100 text-red-700 text-xs rounded-full font-medium">Suspended</span>{% endif %}
+    </div>
+    <div class="space-y-2 text-sm">
+      <div class="flex justify-between"><span class="text-gray-500">XP</span><span class="font-bold text-yellow-600">{{ intern.credits }}</span></div>
+      <div class="flex justify-between"><span class="text-gray-500">Joined</span><span>{{ intern.created_at.strftime('%b %d, %Y') }}</span></div>
+      {% if intern.github_url %}<div class="flex justify-between"><span class="text-gray-500">GitHub</span><a href="{{ intern.github_url }}" target="_blank" class="text-blue-500 hover:underline text-xs truncate max-w-[120px]">{{ intern.github_url }}</a></div>{% endif %}
+    </div>
+    <!-- Grant extension form -->
+    <div class="mt-5 pt-4 border-t border-gray-100">
+      <p class="text-xs font-semibold text-gray-600 mb-2">Grant Deadline Extension</p>
+      {% if tasks %}
+      {% set active_tasks = tasks | selectattr('status', 'ne', 'completed') | list %}
+      {% if active_tasks %}
+      <form method="POST" action="{{ url_for('manager.grant_extension', task_id=active_tasks[0].id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <select name="task_id" class="text-xs mb-2 w-full" onchange="this.form.action='/manager/tasks/'+this.value+'/grant-extension'">
+          {% for t in active_tasks %}<option value="{{ t.id }}">{{ t.title[:35] }}</option>{% endfor %}
+        </select>
+        <div class="flex gap-2">
+          <select name="days" class="text-xs flex-1"><option value="3">3 days</option><option value="7" selected>7 days</option><option value="14">14 days</option></select>
+          <button type="submit" class="btn-primary text-xs px-3">Grant</button>
+        </div>
+      </form>
+      {% else %}<p class="text-xs text-gray-400">No active tasks</p>{% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Tasks + Submissions -->
+  <div class="lg:col-span-2 space-y-5">
+    <div class="card">
+      <div class="p-4 border-b border-gray-100 flex items-center justify-between">
+        <h3 class="font-semibold text-gray-800">Tasks</h3>
+        <span class="text-xs text-gray-400">{{ tasks|length }} total</span>
+      </div>
+      <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto">
+        {% for task in tasks %}
+        <div class="p-3 flex items-center justify-between gap-2">
+          <p class="text-sm text-gray-800 truncate flex-1">{{ task.title }}</p>
+          <span class="badge badge-{{ task.status }} text-xs flex-shrink-0">{{ task.status|replace('_',' ')|title }}</span>
+          <span class="text-xs text-yellow-600 flex-shrink-0">{{ task.credits }}XP</span>
+        </div>
+        {% else %}
+        <div class="p-6 text-center text-gray-400 text-sm">No tasks assigned</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="p-4 border-b border-gray-100"><h3 class="font-semibold text-gray-800">Recent Submissions</h3></div>
+      <div class="divide-y divide-gray-50 max-h-48 overflow-y-auto">
+        {% for sub in subs %}
+        <div class="p-3 flex items-center gap-3">
+          <div class="flex-1 min-w-0">
+            <p class="text-sm text-gray-800 truncate">{{ sub.task.title if sub.task else 'Task' }}</p>
+            <a href="{{ sub.github_url }}" target="_blank" class="text-xs text-blue-500 hover:underline truncate block max-w-xs">{{ sub.github_url }}</a>
+          </div>
+          <span class="badge badge-{{ sub.status }} text-xs flex-shrink-0">{{ sub.status|title }}</span>
+        </div>
+        {% else %}
+        <div class="p-6 text-center text-gray-400 text-sm">No submissions</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="p-4 border-b border-gray-100"><h3 class="font-semibold text-gray-800"><i class="fab fa-linkedin text-indigo-500 mr-2"></i>LinkedIn Claims</h3></div>
+      <div class="divide-y divide-gray-50">
+        {% for claim in linkedin %}
+        <div class="p-3 flex items-center gap-3">
+          <a href="{{ claim.post_url }}" target="_blank" class="text-sm text-blue-500 hover:underline flex-1 truncate">{{ claim.post_url }}</a>
+          <span class="badge badge-{{ claim.status }} text-xs flex-shrink-0">{{ claim.status|title }}</span>
+        </div>
+        {% else %}
+        <div class="p-4 text-center text-gray-400 text-sm">No LinkedIn claims</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

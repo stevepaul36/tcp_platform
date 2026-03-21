@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block page_title %}Manage Tasks{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div class="flex gap-2">
+        <a href="{{ url_for('admin.tasks') }}" class="{% if not current_status %}btn-primary{% else %}btn-secondary{% endif %} text-sm">All</a>
+        <a href="{{ url_for('admin.tasks', status='pending') }}" class="{% if current_status == 'pending' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Pending</a>
+        <a href="{{ url_for('admin.tasks', status='completed') }}" class="{% if current_status == 'completed' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Completed</a>
+    </div>
+    <a href="{{ url_for('admin.create_task') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>New Task</a>
+</div>
+<div class="card overflow-hidden"><table class="w-full text-sm">
+<thead class="bg-gray-50"><tr><th class="text-left p-4 font-medium text-gray-600">Task</th><th class="text-left p-4 font-medium text-gray-600">Assigned To</th><th class="text-center p-4 font-medium text-gray-600">Priority</th><th class="text-center p-4 font-medium text-gray-600">Status</th><th class="text-center p-4 font-medium text-gray-600">Credits</th><th class="text-center p-4 font-medium text-gray-600">Due</th></tr></thead>
+<tbody class="divide-y divide-gray-50">
+{% for t in tasks %}<tr class="hover:bg-gray-50"><td class="p-4 font-medium">{{ t.title }}</td><td class="p-4 text-gray-500">{{ t.assignee.full_name }}</td><td class="p-4 text-center"><span class="badge badge-{{ t.priority }}">{{ t.priority|title }}</span></td><td class="p-4 text-center"><span class="badge badge-{{ t.status }}">{{ t.status|replace('_',' ')|title }}</span></td><td class="p-4 text-center font-semibold text-yellow-600">{{ t.credits }}</td><td class="p-4 text-center text-gray-400">{% if t.due_date %}{{ t.due_date.strftime('%b %d') }}{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

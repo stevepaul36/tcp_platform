@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block page_title %}Product Owner Dashboard{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-gray-900">Product Owner Dashboard</h1>
+  <p class="text-gray-500 text-sm mt-1">Oversee managers, approve requests, and manage the platform</p>
+</div>
+<div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+  <div class="card p-4"><p class="text-xs text-gray-500 mb-1">Pending Approvals</p><p class="text-2xl font-bold text-orange-500">{{ pending_approvals }}</p></div>
+  <div class="card p-4"><p class="text-xs text-gray-500 mb-1">Managers</p><p class="text-2xl font-bold text-blue-600">{{ total_managers }}</p></div>
+  <div class="card p-4"><p class="text-xs text-gray-500 mb-1">Active Interns</p><p class="text-2xl font-bold text-green-600">{{ total_interns }}</p></div>
+  <div class="card p-4"><p class="text-xs text-gray-500 mb-1">Suspended</p><p class="text-2xl font-bold text-red-500">{{ suspended_interns }}</p></div>
+</div>
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <!-- Pending requests -->
+  <div class="card">
+    <div class="flex items-center justify-between p-4 border-b border-gray-100">
+      <h3 class="font-semibold text-gray-800"><i class="fas fa-tasks text-orange-500 mr-2"></i>Pending Approvals</h3>
+      <a href="{{ url_for('product_owner.approvals') }}" class="text-xs text-blue-600 hover:underline">View all</a>
+    </div>
+    <div class="divide-y divide-gray-50">
+      {% for req in recent_requests %}
+      <div class="p-4 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-gray-800 truncate">{{ req.title }}</p>
+          <p class="text-xs text-gray-400">{{ req.type_label }} · {{ req.requester.full_name if req.requester else '?' }} · {{ req.created_at.strftime('%b %d') }}</p>
+        </div>
+        <a href="{{ url_for('product_owner.approvals') }}" class="btn-primary text-xs flex-shrink-0">Review</a>
+      </div>
+      {% else %}
+      <div class="p-8 text-center text-gray-400 text-sm"><i class="fas fa-check-circle text-green-300 text-2xl mb-2"></i><p>All caught up!</p></div>
+      {% endfor %}
+    </div>
+  </div>
+  <!-- Manager overview -->
+  <div class="card">
+    <div class="flex items-center justify-between p-4 border-b border-gray-100">
+      <h3 class="font-semibold text-gray-800"><i class="fas fa-sitemap text-blue-500 mr-2"></i>Manager Overview</h3>
+      <a href="{{ url_for('product_owner.managers') }}" class="text-xs text-blue-600 hover:underline">View all</a>
+    </div>
+    <div class="divide-y divide-gray-50">
+      {% for ms in mgr_stats[:6] %}
+      <div class="p-4 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-xs font-bold text-blue-600">{{ ms.manager.first_name[0] }}</div>
+          <div><p class="text-sm font-medium text-gray-800">{{ ms.manager.full_name }}</p><p class="text-xs text-gray-400">{{ ms.interns }} intern(s)</p></div>
+        </div>
+        <span class="text-xs bg-blue-50 text-blue-600 px-2 py-0.5 rounded-full">{{ ms.interns }} assigned</span>
+      </div>
+      {% else %}
+      <div class="p-8 text-center text-gray-400 text-sm">No managers yet.</div>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6">
+  <a href="{{ url_for('product_owner.approvals') }}" class="card p-4 text-center hover:shadow-md transition-shadow"><i class="fas fa-clipboard-check text-2xl text-orange-500 mb-2"></i><p class="text-sm font-medium">Approvals</p></a>
+  <a href="{{ url_for('product_owner.assign_intern') }}" class="card p-4 text-center hover:shadow-md transition-shadow"><i class="fas fa-user-plus text-2xl text-blue-500 mb-2"></i><p class="text-sm font-medium">Assign Interns</p></a>
+  <a href="{{ url_for('product_owner.promote_user') }}" class="card p-4 text-center hover:shadow-md transition-shadow"><i class="fas fa-arrow-up text-2xl text-green-500 mb-2"></i><p class="text-sm font-medium">Promote</p></a>
+  <a href="{{ url_for('product_owner.reports') }}" class="card p-4 text-center hover:shadow-md transition-shadow"><i class="fas fa-chart-bar text-2xl text-purple-500 mb-2"></i><p class="text-sm font-medium">Reports</p></a>
+</div>
+{% endblock %}

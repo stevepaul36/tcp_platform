@@ -1,0 +1,117 @@
+version: '3.8'
+
+services:
+  # ── Application ──────────────────────────
+  web:
+    build: .
+    container_name: tcp_web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATABASE_URL=postgresql://tcp_user:${DB_PASSWORD:-tcp_secure_2024}@db:5432/tcp_platform
+      - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - uploads:/app/uploads
+      - backups:/app/backups
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - tcp_network
+
+  # ── PostgreSQL Database ─────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: tcp_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tcp_platform
+      POSTGRES_USER: tcp_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-tcp_secure_2024}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tcp_user -d tcp_platform"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tcp_network
+
+  # ── Redis Cache ─────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: tcp_redis
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    networks:
+      - tcp_network
+
+  # ── Nginx Reverse Proxy ─────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: tcp_nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    depends_on:
+      - web
+    networks:
+      - tcp_network
+
+  # ── SSL Certificate Bot ─────────────────
+  certbot:
+    image: certbot/certbot
+    container_name: tcp_certbot
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+    entrypoint: "/bin/sh -c 'trap exit TERM; while :; do certbot renew; sleep 12h & wait $${!}; done;'"
+
+  # ── Database Backup (runs daily) ────────
+  backup:
+    image: postgres:16-alpine
+    container_name: tcp_backup
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: tcp_user
+      PGPASSWORD: ${DB_PASSWORD:-tcp_secure_2024}
+      PGDATABASE: tcp_platform
+    volumes:
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c 'while true; do
+        STAMP=$$(date +%Y%m%d_%H%M%S);
+        pg_dump -Fc > /backups/tcp_$$STAMP.dump;
+        echo "Backup created: tcp_$$STAMP.dump";
+        find /backups -name "*.dump" -mtime +30 -delete;
+        sleep 86400;
+      done'
+    networks:
+      - tcp_network
+
+volumes:
+  pgdata:
+    driver: local
+  redisdata:
+    driver: local
+  uploads:
+    driver: local
+  backups:
+    driver: local
+
+networks:
+  tcp_network:
+    driver: bridge

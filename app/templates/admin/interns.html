@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block page_title %}User Management{% endblock %}
+{% block content %}
+
+<!-- Role filter tabs -->
+<div class="flex flex-wrap items-center gap-2 mb-5">
+  <a href="{{ url_for('admin.interns') }}"
+     class="{% if not role_filter %}btn-primary{% else %}btn-secondary{% endif %} text-sm">
+    All <span class="ml-1 opacity-70">({{ role_counts.values()|sum }})</span>
+  </a>
+  {% set role_colors = {'intern':'blue','manager':'yellow','product_owner':'green','sales_marketing':'pink','admin':'purple'} %}
+  {% for role_key, label in [('intern','Interns'),('manager','Managers'),('product_owner','Product Owners'),('sales_marketing','Sales'),('admin','Admins')] %}
+  <a href="{{ url_for('admin.interns', role=role_key, search=search) }}"
+     class="{% if role_filter == role_key %}btn-primary{% else %}btn-secondary{% endif %} text-sm">
+    {{ label }} <span class="ml-1 opacity-70">({{ role_counts.get(role_key, 0) }})</span>
+  </a>
+  {% endfor %}
+</div>
+
+<!-- Search + status filters -->
+<div class="flex flex-wrap gap-3 mb-5">
+  <form class="flex gap-2" method="GET">
+    <input type="hidden" name="role"   value="{{ role_filter }}">
+    <input type="hidden" name="status" value="{{ status_filter }}">
+    <input type="text" name="search" value="{{ search }}" placeholder="Search name / email…" class="w-56 text-sm">
+    <button type="submit" class="btn-secondary text-sm"><i class="fas fa-search"></i></button>
+  </form>
+  <div class="flex gap-2">
+    {% for s_key, s_label in [('','All Status'),('active','Active'),('inactive','Inactive'),('suspended','Suspended')] %}
+    <a href="{{ url_for('admin.interns', role=role_filter, search=search, status=s_key) }}"
+       class="{% if status_filter == s_key %}btn-primary{% else %}btn-secondary{% endif %} text-xs">{{ s_label }}</a>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card overflow-hidden">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 border-b border-gray-100">
+      <tr>
+        <th class="text-left p-4 font-semibold text-gray-600">User</th>
+        <th class="text-left p-4 font-semibold text-gray-600">Role</th>
+        <th class="text-center p-4 font-semibold text-gray-600">XP</th>
+        <th class="text-center p-4 font-semibold text-gray-600">Status</th>
+        <th class="text-left p-4 font-semibold text-gray-600">Manager</th>
+        <th class="text-center p-4 font-semibold text-gray-600">Joined</th>
+        <th class="text-right p-4 font-semibold text-gray-600">Actions</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-gray-50">
+    {% for user in interns %}
+    <tr class="hover:bg-gray-50 {% if user.suspended %}bg-red-50{% elif not user.is_active %}opacity-60{% endif %}">
+      <td class="p-4">
+        <div class="flex items-center gap-3">
+          <div class="w-8 h-8 rounded-full bg-blue-100 flex items-center justify-center text-xs font-bold text-blue-600 flex-shrink-0">
+            {{ user.first_name[0] }}{{ user.last_name[0] }}
+          </div>
+          <div>
+            <p class="font-medium text-gray-900">{{ user.full_name }}</p>
+            <p class="text-xs text-gray-400">{{ user.email }}</p>
+          </div>
+        </div>
+      </td>
+      <td class="p-4">
+        <span class="text-xs px-2 py-0.5 rounded-full font-medium
+          {% if user.role == 'super_admin' %}bg-purple-100 text-purple-700
+          {% elif user.role == 'admin' %}bg-blue-100 text-blue-700
+          {% elif user.role == 'product_owner' %}bg-green-100 text-green-700
+          {% elif user.role == 'manager' %}bg-yellow-100 text-yellow-700
+          {% elif user.role == 'sales_marketing' %}bg-pink-100 text-pink-700
+          {% else %}bg-gray-100 text-gray-600{% endif %}">
+          {{ user.role_label() }}
+        </span>
+      </td>
+      <td class="p-4 text-center font-semibold text-yellow-600">{{ user.credits }}</td>
+      <td class="p-4 text-center">
+        {% if user.suspended %}
+          <span class="badge badge-rejected">Suspended</span>
+        {% elif user.is_active %}
+          <span class="badge badge-approved">Active</span>
+        {% else %}
+          <span class="badge badge-pending">Inactive</span>
+        {% endif %}
+      </td>
+      <td class="p-4 text-xs text-gray-500">
+        {% if user.manager_id %}
+          {% set assignments = user.manager_assignment %}
+          {% if assignments %}{{ assignments[0].manager.full_name if assignments[0].manager else '—' }}{% else %}—{% endif %}
+        {% else %}—{% endif %}
+      </td>
+      <td class="p-4 text-center text-gray-400 text-xs">{{ user.created_at.strftime('%b %d, %Y') }}</td>
+      <td class="p-4 text-right">
+        <a href="{{ url_for('admin.intern_detail', user_id=user.id) }}" class="text-blue-600 hover:underline text-xs mr-3">View</a>
+        {% if current_user.is_super_admin() %}
+        <form method="POST" action="{{ url_for('admin.toggle_intern', user_id=user.id) }}" class="inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="text-xs {% if user.is_active %}text-red-500 hover:text-red-700{% else %}text-green-500 hover:text-green-700{% endif %}">
+            {% if user.is_active %}Deactivate{% else %}Activate{% endif %}
+          </button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% else %}
+    <tr>
+      <td colspan="7" class="p-12 text-center text-gray-400">
+        <i class="fas fa-users text-3xl mb-3"></i>
+        <p>No users found matching your filters.</p>
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

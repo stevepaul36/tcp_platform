@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block page_title %}Review Contributions{% endblock %}
+{% block content %}
+<div class="flex gap-2 mb-6">
+    <a href="{{ url_for('admin.contributions', status='pending') }}" class="{% if current_status == 'pending' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Pending</a>
+    <a href="{{ url_for('admin.contributions', status='approved') }}" class="{% if current_status == 'approved' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Approved</a>
+    <a href="{{ url_for('admin.contributions', status='rejected') }}" class="{% if current_status == 'rejected' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Rejected</a>
+</div>
+<div class="space-y-4">
+{% for c in contributions %}
+<div class="card p-5">
+    <div class="flex items-start justify-between mb-3">
+        <div><h4 class="font-semibold">{{ c.title }}</h4>
+        <p class="text-sm text-gray-500">By {{ c.user.full_name }} · {{ c.contribution_type|title }} · {{ c.created_at.strftime('%b %d') }}</p></div>
+        <span class="badge badge-{{ c.status }}">{{ c.status|title }}</span>
+    </div>
+    <p class="text-sm text-gray-600 mb-3">{{ c.description }}</p>
+    {% if c.url %}<a href="{{ c.url }}" target="_blank" class="text-blue-600 text-sm hover:underline"><i class="fas fa-link mr-1"></i>{{ c.url }}</a>{% endif %}
+    {% if c.original_filename %}<p class="text-sm text-gray-500"><i class="fas fa-file mr-1"></i>{{ c.original_filename }}</p>{% endif %}
+    {% if c.status == 'pending' %}
+    <form method="POST" action="{{ url_for('admin.review_contribution', contrib_id=c.id) }}" class="mt-3 flex items-end gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="flex-1"><input type="text" name="feedback" placeholder="Feedback..."></div>
+        <div class="w-24"><input type="number" name="credits" value="10" placeholder="Credits"></div>
+        <button type="submit" name="action" value="approve" class="btn-success text-sm">Approve</button>
+        <button type="submit" name="action" value="reject" class="btn-danger text-sm">Reject</button>
+    </form>
+    {% endif %}
+</div>
+{% else %}<div class="text-center py-12 text-gray-400">No {{ current_status }} contributions.</div>{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block page_title %}My Certificates{% endblock %}
+{% block content %}
+<div class="flex justify-between mb-6">
+    <h3 class="font-semibold">Certificates</h3>
+    <a href="{{ url_for('certificates.request_cert') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>Request Certificate</a>
+</div>
+<div class="space-y-4">
+{% for cert in certificates %}
+<div class="card p-5 flex items-center justify-between">
+    <div class="flex items-center gap-4">
+        <div class="w-12 h-12 rounded-xl flex items-center justify-center {% if cert.status == 'issued' %}bg-green-100 text-green-600{% else %}bg-yellow-100 text-yellow-600{% endif %}">
+            <i class="fas {% if cert.status == 'issued' %}fa-award{% else %}fa-hourglass-half{% endif %} text-xl"></i>
+        </div>
+        <div><h4 class="font-semibold mono">{{ cert.certificate_number }}</h4>
+        <p class="text-sm text-gray-500">{% if cert.issued_at %}Issued {{ cert.issued_at.strftime('%B %d, %Y') }}{% else %}Status: {{ cert.status|title }}{% endif %}</p></div>
+    </div>
+    <div class="flex gap-2">
+        <span class="badge badge-{{ cert.status }}">{{ cert.status|title }}</span>
+        {% if cert.status == 'issued' %}
+        <a href="{{ url_for('certificates.download', cert_id=cert.id) }}" class="btn-primary text-sm"><i class="fas fa-download mr-1"></i>PDF</a>
+        {% endif %}
+    </div>
+</div>
+{% else %}
+<div class="text-center py-16 text-gray-400">
+    <i class="fas fa-award text-4xl mb-3"></i><p>No certificates yet.</p>
+    <a href="{{ url_for('certificates.request_cert') }}" class="btn-primary text-sm mt-3 inline-block">Check Eligibility</a>
+</div>
+{% endfor %}
+</div>
+{% endblock %}

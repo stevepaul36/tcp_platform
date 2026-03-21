@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block page_title %}Platform Settings{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto">
+    <div class="card p-6">
+        <div class="flex items-center justify-between mb-6">
+            <div>
+                <h2 class="text-xl font-bold text-gray-900">Platform Settings</h2>
+                <p class="text-sm text-gray-500 mt-1">All settings are saved to the database and take effect immediately.</p>
+            </div>
+            <span class="badge badge-info"><i class="fas fa-database mr-1"></i>Dynamic</span>
+        </div>
+
+        <form method="POST" class="space-y-8">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            {% for category, settings_list in grouped_settings.items() %}
+            <div>
+                <h3 class="text-sm font-bold text-gray-400 uppercase tracking-wider mb-3 flex items-center gap-2">
+                    {% if category == 'certificate' %}<i class="fas fa-award text-yellow-500"></i>
+                    {% elif category == 'course' %}<i class="fas fa-graduation-cap text-blue-500"></i>
+                    {% else %}<i class="fas fa-cog text-gray-400"></i>{% endif %}
+                    {{ category|title }}
+                </h3>
+                <div class="space-y-3">
+                    {% for s in settings_list %}
+                    <div class="flex items-center gap-4 p-4 bg-gray-50 rounded-xl hover:bg-gray-100 transition">
+                        <div class="flex-1">
+                            <label for="setting_{{ s.key }}" class="text-sm font-medium text-gray-700">{{ s.label or s.key }}</label>
+                            <p class="text-xs text-gray-400 mono">{{ s.key }}</p>
+                        </div>
+                        <div class="w-48">
+                            {% if s.value in ('true', 'false') %}
+                            <select name="setting_{{ s.key }}" id="setting_{{ s.key }}" class="text-sm">
+                                <option value="true" {% if s.value == 'true' %}selected{% endif %}>Enabled</option>
+                                <option value="false" {% if s.value == 'false' %}selected{% endif %}>Disabled</option>
+                            </select>
+                            {% else %}
+                            <input type="text" name="setting_{{ s.key }}" id="setting_{{ s.key }}" value="{{ s.value }}" class="text-sm text-right">
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+
+            <div class="flex items-center justify-between pt-4 border-t border-gray-100">
+                <p class="text-xs text-gray-400"><i class="fas fa-info-circle mr-1"></i>Changes take effect immediately after saving.</p>
+                <button type="submit" class="btn-primary"><i class="fas fa-save mr-2"></i>Save All Settings</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

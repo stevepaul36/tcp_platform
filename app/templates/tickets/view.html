@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block page_title %}Ticket #{{ ticket.id }}{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto">
+<a href="{{ url_for('tickets.index') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-block"><i class="fas fa-arrow-left mr-1"></i>Back</a>
+<div class="card p-6 mb-6">
+    <div class="flex items-start justify-between mb-4">
+        <div><h1 class="text-xl font-bold">{{ ticket.subject }}</h1>
+        <p class="text-sm text-gray-500">By {{ ticket.creator.full_name }} · {{ ticket.created_at.strftime('%b %d, %Y %H:%M') }}</p></div>
+        <div class="flex gap-2">
+            <span class="badge badge-{{ ticket.priority }}">{{ ticket.priority|title }}</span>
+            <span class="badge badge-{{ ticket.status }}">{{ ticket.status|replace('_',' ')|title }}</span>
+        </div>
+    </div>
+    <p class="text-gray-700">{{ ticket.description }}</p>
+    {% if current_user.is_admin() and ticket.status not in ('resolved','closed') %}
+    <div class="mt-4 flex gap-2">
+        <form method="POST" action="{{ url_for('admin.update_ticket_status', ticket_id=ticket.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="resolved">
+            <button type="submit" class="btn-success text-xs">Mark Resolved</button></form>
+        <form method="POST" action="{{ url_for('admin.update_ticket_status', ticket_id=ticket.id) }}" class="inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="status" value="closed">
+            <button type="submit" class="btn-secondary text-xs">Close</button></form>
+    </div>
+    {% endif %}
+</div>
+<div class="space-y-3 mb-6">
+{% for reply in replies %}
+<div class="card p-4 {% if reply.author.is_admin() %}border-l-4 border-blue-500{% endif %}">
+    <div class="flex items-center gap-2 mb-2"><span class="font-medium text-sm">{{ reply.author.full_name }}</span>
+    {% if reply.author.is_admin() %}<span class="badge badge-info text-xs">Admin</span>{% endif %}
+    <span class="text-xs text-gray-400">{{ reply.created_at.strftime('%b %d %H:%M') }}</span></div>
+    <p class="text-sm text-gray-700">{{ reply.body }}</p>
+</div>
+{% endfor %}
+</div>
+{% if ticket.status not in ('resolved','closed') %}
+<div class="card p-5">
+    <form method="POST" class="flex gap-3">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <textarea name="body" rows="2" required placeholder="Type a reply..." class="flex-1"></textarea>
+        <button type="submit" class="btn-primary self-end">Reply</button>
+    </form>
+</div>
+{% endif %}
+</div>
+{% endblock %}
