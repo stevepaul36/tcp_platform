@@ -1,7 +1,7 @@
 """Task Routes."""
 from flask import render_template, request, flash, redirect, url_for, jsonify
 from flask_login import login_required, current_user
-from ..models import db, Task, Submission
+from ..models import db, Task, Submission, PlatformSettings, Payment, create_notification
 from . import tasks_bp
 
 
@@ -25,7 +25,6 @@ def index():
 @tasks_bp.route('/<int:task_id>')
 @login_required
 def view(task_id):
-    from ..models import PlatformSettings
     task = Task.query.get_or_404(task_id)
     if task.intern_id != current_user.id and not current_user.is_admin():
         flash('Access denied.', 'error')
@@ -42,7 +41,6 @@ def view(task_id):
 @login_required
 def submit(task_id):
     import re
-    from ..models import PlatformSettings
     task = Task.query.get_or_404(task_id)
     if task.intern_id != current_user.id:
         flash('Access denied.', 'error')
@@ -174,7 +172,6 @@ def toggle_subtask(group_id, subtask_id):
 @login_required
 def extend_deadline(task_id):
     import secrets as _secrets
-    from ..models import PlatformSettings, Payment, create_notification
     from ..utils.payments import create_razorpay_order, verify_razorpay_signature
     task = Task.query.get_or_404(task_id)
     if task.intern_id != current_user.id:

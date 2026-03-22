@@ -41,12 +41,15 @@ def super_admin_required(f):
 @admin_bp.route('/')
 @admin_required
 def dashboard():
+    # Batch role counts - single query instead of 6 separate
+    from sqlalchemy import func
+    _rc = dict(db.session.query(User.role, func.count(User.id)).group_by(User.role).all())
     stats = {
-        'total_interns':         User.query.filter_by(role='intern').count(),
+        'total_interns':         _rc.get('intern', 0),
         'active_interns':        User.query.filter_by(role='intern', is_active=True).count(),
-        'total_managers':        User.query.filter_by(role='manager').count(),
-        'total_product_owners':  User.query.filter_by(role='product_owner').count(),
-        'total_sales':           User.query.filter_by(role='sales_marketing').count(),
+        'total_managers':        _rc.get('manager', 0),
+        'total_product_owners':  _rc.get('product_owner', 0),
+        'total_sales':           _rc.get('sales_marketing', 0),
         'total_courses':         Course.query.count(),
         'total_tasks':           Task.query.count(),
         'pending_submissions':   Submission.query.filter_by(status='pending').count(),
@@ -56,7 +59,7 @@ def dashboard():
         'pending_approvals':     ApprovalRequest.query.filter_by(status='pending').count(),
         'queue_standard':        QueueEntry.query.filter_by(queue_type='standard', status='waiting').count(),
         'queue_priority':        QueueEntry.query.filter_by(queue_type='priority', status='waiting').count(),
-        'admin_team_count':      User.query.filter(User.role.in_(['admin', 'super_admin'])).count(),
+        'admin_team_count':      _rc.get('admin', 0) + _rc.get('super_admin', 0),
         'pending_admin_requests': User.query.filter_by(admin_request_status='pending').count(),
         'suspended_users':       User.query.filter_by(suspended=True).count(),
     }
@@ -97,13 +100,10 @@ def interns():
         )
     interns = query.order_by(User.role, User.created_at.desc()).all()
 
-    role_counts = {
-        'intern':          User.query.filter_by(role='intern').count(),
-        'manager':         User.query.filter_by(role='manager').count(),
-        'product_owner':   User.query.filter_by(role='product_owner').count(),
-        'sales_marketing': User.query.filter_by(role='sales_marketing').count(),
-        'admin':           User.query.filter_by(role='admin').count(),
-    }
+    # Single grouped query for role counts instead of 5 separate queries
+    from sqlalchemy import func
+    _role_rows = db.session.query(User.role, func.count(User.id)).group_by(User.role).all()
+    role_counts = {r: c for r, c in _role_rows}
     return render_template('admin/interns.html', interns=interns, search=search,
                            role_filter=role_f, status_filter=status_f,
                            role_counts=role_counts)

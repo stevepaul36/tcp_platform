@@ -126,22 +126,23 @@ def create_app(config_name=None):
         pending_approvals_count = 0
         if current_user.is_authenticated:
             from .models import Message, Notification, User, ApprovalRequest, ManagerInternAssignment, Submission
-            unread_count = Message.query.filter_by(
-                recipient_id=current_user.id, is_read=False
-            ).count()
-            notif_count = Notification.query.filter_by(
-                user_id=current_user.id, is_read=False
-            ).count()
-            if hasattr(current_user, 'is_super_admin') and current_user.is_super_admin():
-                pending_admin_reqs = User.query.filter_by(
-                    admin_request_status='pending'
-                ).count()
-            if current_user.role in ('product_owner', 'admin', 'super_admin'):
+            uid = current_user.id
+            # Batch both counts in minimal queries
+            unread_count = Message.query.filter_by(recipient_id=uid, is_read=False).count()
+            notif_count  = Notification.query.filter_by(user_id=uid, is_read=False).count()
+            role = getattr(current_user, 'role', 'intern')
+            if role == 'super_admin':
+                pending_admin_reqs = User.query.filter_by(admin_request_status='pending').count()
+            if role in ('product_owner', 'admin', 'super_admin'):
                 pending_approvals_count = ApprovalRequest.query.filter_by(status='pending').count()
-            elif current_user.role == 'manager':
-                iids = [a.intern_id for a in ManagerInternAssignment.query.filter_by(manager_id=current_user.id).all()]
+            elif role == 'manager':
+                # Single optimised subquery instead of Python-side list
+                from sqlalchemy import select
+                iid_sub = select(ManagerInternAssignment.intern_id).where(
+                    ManagerInternAssignment.manager_id == uid)
                 pending_approvals_count = Submission.query.filter(
-                    Submission.user_id.in_(iids), Submission.status=='pending').count() if iids else 0
+                    Submission.user_id.in_(iid_sub),
+                    Submission.status == 'pending').count()
         return dict(
             platform_name=app.config['PLATFORM_NAME'],
             unread_messages=unread_count,
@@ -217,6 +218,14 @@ def _migrate_schema():
             UNIQUE(user_id, group_id)
         )""",
         "CREATE INDEX IF NOT EXISTS idx_cgc_user ON course_group_completions(user_id)",
+        # performance indexes
+        "CREATE INDEX IF NOT EXISTS idx_users_role ON users(role)",
+        "CREATE INDEX IF NOT EXISTS idx_users_role_active ON users(role, is_active)",
+        "CREATE INDEX IF NOT EXISTS idx_submissions_status ON submissions(status)",
+        "CREATE INDEX IF NOT EXISTS idx_contributions_status ON contributions(status)",
+        "CREATE INDEX IF NOT EXISTS idx_approval_requests_status ON approval_requests(status)",
+        "CREATE INDEX IF NOT EXISTS idx_notifications_user_read ON notifications(user_id, is_read)",
+        "CREATE INDEX IF NOT EXISTS idx_messages_recipient_read ON messages(recipient_id, is_read)",
         # password reset + OTP columns
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(255)",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expires TIMESTAMP WITH TIME ZONE",

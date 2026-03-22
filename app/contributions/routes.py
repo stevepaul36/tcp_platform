@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from flask import render_template, request, flash, redirect, url_for, current_app, jsonify
 from flask_login import login_required, current_user
-from ..models import db, Contribution, Payment, PlatformSettings, create_notification
+from ..models import db, Contribution, Payment, PlatformSettings, LinkedInCreditClaim, create_notification
 from ..utils.files import safe_save_file
 from ..utils.sanitize import sanitize_text, validate_url
 from ..utils.payments import create_razorpay_order, verify_razorpay_signature
@@ -217,7 +217,6 @@ def payment_history():
 @contributions_bp.route('/linkedin', methods=['GET', 'POST'])
 @login_required
 def linkedin_claim():
-    from ..models import LinkedInCreditClaim
     if request.method == 'POST':
         post_url = request.form.get('post_url', '').strip()
         notes    = request.form.get('notes', '').strip()

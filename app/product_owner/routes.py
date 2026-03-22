@@ -34,12 +34,14 @@ def dashboard():
     recent_requests = ApprovalRequest.query.filter_by(status='pending')\
         .order_by(ApprovalRequest.created_at.desc()).limit(10).all()
 
-    # Manager performance snapshot
+    # Manager performance snapshot — single batched query, no N+1
     managers = User.query.filter_by(role='manager', is_active=True).all()
-    mgr_stats = []
-    for m in managers:
-        intern_count = ManagerInternAssignment.query.filter_by(manager_id=m.id).count()
-        mgr_stats.append({'manager': m, 'interns': intern_count})
+    from sqlalchemy import func
+    counts = dict(db.session.query(
+        ManagerInternAssignment.manager_id,
+        func.count(ManagerInternAssignment.intern_id)
+    ).group_by(ManagerInternAssignment.manager_id).all())
+    mgr_stats = [{'manager': m, 'interns': counts.get(m.id, 0)} for m in managers]
 
     return render_template('product_owner/dashboard.html',
                            pending_approvals=pending_approvals,

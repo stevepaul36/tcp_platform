@@ -22,11 +22,26 @@ def manager_required(f):
 
 
 def _my_intern_ids():
-    """Return list of intern IDs assigned to current manager."""
+    """Return list of intern IDs assigned to current manager (request-scoped cache)."""
+    from flask import g
+    if hasattr(g, '_cached_intern_ids'):
+        return g._cached_intern_ids
     if current_user.role in ('admin', 'super_admin'):
-        return [u.id for u in User.query.filter_by(role='intern', is_active=True).all()]
-    assignments = ManagerInternAssignment.query.filter_by(manager_id=current_user.id).all()
-    return [a.intern_id for a in assignments]
+        # Admins see all interns — use column-only query for efficiency
+        from sqlalchemy import select
+        rows = db.session.execute(
+            select(User.id).where(User.role == 'intern', User.is_active == True)
+        ).scalars().all()
+        result = list(rows)
+    else:
+        from sqlalchemy import select
+        rows = db.session.execute(
+            select(ManagerInternAssignment.intern_id).where(
+                ManagerInternAssignment.manager_id == current_user.id)
+        ).scalars().all()
+        result = list(rows)
+    g._cached_intern_ids = result
+    return result
 
 
 # ── DASHBOARD ──────────────────────────────────────────────────────────────────
@@ -87,14 +102,31 @@ def interns():
                    User.email.ilike(f'%{q}%')))
     interns = query.order_by(User.created_at.desc()).all()
 
-    # Build progress summary per intern
+    # Batch queries — 3 queries total instead of 3×N (no N+1)
     summaries = {}
-    for intern in interns:
-        summaries[intern.id] = {
-            'tasks_done': Task.query.filter_by(intern_id=intern.id, status='completed').count(),
-            'tasks_total': Task.query.filter_by(intern_id=intern.id).count(),
-            'pending_subs': Submission.query.filter_by(user_id=intern.id, status='pending').count(),
-        }
+    if intern_ids and interns:
+        from sqlalchemy import func, case
+        shown_ids = [i.id for i in interns]
+        task_rows = db.session.query(
+            Task.intern_id,
+            func.count(Task.id).label('total'),
+            func.sum(case((Task.status == 'completed', 1), else_=0)).label('done')
+        ).filter(Task.intern_id.in_(shown_ids)).group_by(Task.intern_id).all()
+        task_map = {r.intern_id: r for r in task_rows}
+
+        sub_rows = db.session.query(
+            Submission.user_id, func.count(Submission.id)
+        ).filter(Submission.user_id.in_(shown_ids),
+                 Submission.status == 'pending').group_by(Submission.user_id).all()
+        sub_map = dict(sub_rows)
+
+        for intern in interns:
+            r = task_map.get(intern.id)
+            summaries[intern.id] = {
+                'tasks_done':   int(r.done  if r else 0),
+                'tasks_total':  int(r.total if r else 0),
+                'pending_subs': sub_map.get(intern.id, 0),
+            }
     return render_template('manager/interns.html', interns=interns, summaries=summaries, q=q)
 
 

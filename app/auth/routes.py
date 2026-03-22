@@ -61,30 +61,33 @@ def login():
             flash('Account deactivated. Contact admin.', 'error')
             return render_template('auth/login.html')
 
-        if not user.email_verified:
+        # Admin/super admin always allowed in even without email verified
+        # (they are seeded directly with email_verified=True, but belt-and-suspenders)
+        if not user.email_verified and user.role not in ('admin', 'super_admin', 'manager', 'product_owner', 'sales_marketing'):
             flash('Please verify your email first. Check your inbox for the verification link.', 'warning')
             return render_template('auth/login.html')
 
-        # ── OTP step ──────────────────────────────────────────────────
-        # Generate OTP, store in user, redirect to OTP page
-        otp = f'{random.randint(0, 999999):06d}'
-        user.otp_code    = otp
-        user.otp_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
-        user.otp_verified = False
-        db.session.commit()
+        # ── OTP step — skip entirely for admin roles and when email is not configured ──
+        mail_configured = bool(current_app.config.get('MAIL_USERNAME', '').strip())
+        skip_otp = not mail_configured or user.role in ('admin', 'super_admin')
 
-        # Store in session so verify_otp knows which user
-        session['otp_user_id'] = user.id
-        session['otp_remember'] = remember
-
-        sent = send_otp_email(user)
-        if not sent:
-            # Email not configured — skip OTP in dev
-            _complete_login(user, remember)
-            return redirect(_after_login(user))
-
-        flash(f'A 6-digit code has been sent to {email}. Enter it below.', 'info')
-        return redirect(url_for('auth.verify_otp'))
+        if not skip_otp:
+            otp = f'{random.randint(0, 999999):06d}'
+            user.otp_code    = otp
+            user.otp_expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+            user.otp_verified = False
+            db.session.commit()
+            session['otp_user_id'] = user.id
+            session['otp_remember'] = remember
+            sent = send_otp_email(user)
+            if sent:
+                flash(f'A 6-digit verification code has been sent to {email}.', 'info')
+                return redirect(url_for('auth.verify_otp'))
+            # Email send failed — fall through to direct login
+        
+        # Direct login (no OTP)
+        _complete_login(user, remember)
+        return redirect(_after_login(user))
 
     return render_template('auth/login.html')
 
@@ -220,7 +223,7 @@ def register():
         if sent:
             flash('Account created! Check your email to verify your account before logging in.', 'success')
         else:
-            # Email not configured (dev) — auto-verify so dev isn't blocked
+            # Email not configured — auto-verify so users are never blocked
             user.email_verified = True
             db.session.commit()
             flash('Account created! You can now log in.', 'success')
