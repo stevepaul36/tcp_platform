@@ -328,6 +328,7 @@ def _seed_admin(app):
     """
     from .models import User
     import logging
+    import sys
     logger = logging.getLogger(__name__)
 
     email     = app.config.get('SUPER_ADMIN_EMAIL', 'admin@tcplatform.co')
@@ -340,12 +341,13 @@ def _seed_admin(app):
     existing_super = User.query.filter_by(role='super_admin').first()
     existing_admin = User.query.filter(User.role.in_(['admin', 'super_admin'])).first()
 
-    print(f"[TCP] Seed check: force={force} (raw='{force_raw}'), "
-          f"existing_super={'YES ('+existing_super.email+')' if existing_super else 'NO'}, "
-          f"existing_admin={'YES' if existing_admin else 'NO'}, "
-          f"target_email={email}")
+    logger.warning("[TCP] Seed check: force=%s (raw='%s'), existing_super=%s, existing_admin=%s, target=%s",
+                   force, force_raw,
+                   existing_super.email if existing_super else 'NONE',
+                   existing_admin.email if existing_admin else 'NONE',
+                   email)
 
-    if existing_super and force:
+    if force and existing_super:
         # Force-update the existing super admin's credentials from env vars
         existing_super.email       = email
         existing_super.first_name  = first
@@ -354,14 +356,36 @@ def _seed_admin(app):
         existing_super.is_active   = True
         existing_super.set_password(password)
         db.session.commit()
-        logger.warning("[TCP] FORCE_ADMIN_SEED=true: Super Admin credentials updated from env.")
-        print(f"[TCP] ✅ Super Admin UPDATED (FORCE_ADMIN_SEED=true):")
-        print(f"      Email:    {email}")
-        print(f"      ⚠️  Remove FORCE_ADMIN_SEED from env vars after first login!")
+        logger.warning("[TCP] ✅ Super Admin UPDATED via FORCE_ADMIN_SEED: email=%s", email)
+        return
+
+    if force and existing_admin and not existing_super:
+        # There's an admin but no super_admin — upgrade it
+        existing_admin.email       = email
+        existing_admin.first_name  = first
+        existing_admin.last_name   = last
+        existing_admin.role        = 'super_admin'
+        existing_admin.email_verified = True
+        existing_admin.is_active   = True
+        existing_admin.set_password(password)
+        db.session.commit()
+        logger.warning("[TCP] ✅ Admin upgraded to Super Admin via FORCE_ADMIN_SEED: email=%s", email)
+        return
+
+    if force and not existing_admin:
+        # Force is set but no admin exists at all — create one
+        admin = User(
+            email=email, first_name=first, last_name=last,
+            role='super_admin', email_verified=True, is_active=True
+        )
+        admin.set_password(password)
+        db.session.add(admin)
+        db.session.commit()
+        logger.warning("[TCP] ✅ Super Admin CREATED via FORCE_ADMIN_SEED: email=%s", email)
         return
 
     if existing_admin:
-        print(f"[TCP] ⏭️  Admin already exists — skipping seed. Set FORCE_ADMIN_SEED=true to override.")
+        logger.warning("[TCP] Admin already exists (%s) — skipping seed. Set FORCE_ADMIN_SEED=true to override.", existing_admin.email)
         return  # Admin already exists and FORCE_ADMIN_SEED is not set — skip
 
     # Fresh database: create the super admin
@@ -376,10 +400,7 @@ def _seed_admin(app):
     admin.set_password(password)
     db.session.add(admin)
     db.session.commit()
-    print(f"[TCP] ✅ Super Admin created from env vars:")
-    print(f"      Email:    {email}")
-    print(f"      Password: {'*' * len(password)} (from SUPER_ADMIN_PASSWORD)")
-    print(f"      ⚠️  Change password immediately after first login!")
+    logger.warning("[TCP] ✅ Super Admin created (fresh DB): email=%s", email)
 
 
 def _seed_settings():
