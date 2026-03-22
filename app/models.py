@@ -298,7 +298,7 @@ class Course(db.Model):
     progress = db.relationship('CourseProgress', backref='course', lazy='dynamic', cascade='all, delete-orphan')
     assignments = db.relationship('CourseAssignment', backref='assigned_course', lazy='dynamic',
                                   foreign_keys='CourseAssignment.course_id', cascade='all, delete-orphan',
-                                  overlaps="course")
+                                  overlaps='course,assigned_course')
     prerequisites = db.relationship(
         'Course', secondary=course_prerequisites,
         primaryjoin='Course.id == course_prerequisites.c.course_id',
