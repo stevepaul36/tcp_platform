@@ -334,10 +334,16 @@ def _seed_admin(app):
     password  = app.config.get('SUPER_ADMIN_PASSWORD', 'Admin@1234')
     first     = app.config.get('SUPER_ADMIN_FIRST_NAME', 'Super')
     last      = app.config.get('SUPER_ADMIN_LAST_NAME', 'Admin')
-    force     = os.getenv('FORCE_ADMIN_SEED', 'false').lower() == 'true'
+    force_raw = os.getenv('FORCE_ADMIN_SEED', 'false')
+    force     = force_raw.strip().lower() == 'true'
 
     existing_super = User.query.filter_by(role='super_admin').first()
     existing_admin = User.query.filter(User.role.in_(['admin', 'super_admin'])).first()
+
+    print(f"[TCP] Seed check: force={force} (raw='{force_raw}'), "
+          f"existing_super={'YES ('+existing_super.email+')' if existing_super else 'NO'}, "
+          f"existing_admin={'YES' if existing_admin else 'NO'}, "
+          f"target_email={email}")
 
     if existing_super and force:
         # Force-update the existing super admin's credentials from env vars
@@ -355,6 +361,7 @@ def _seed_admin(app):
         return
 
     if existing_admin:
+        print(f"[TCP] ⏭️  Admin already exists — skipping seed. Set FORCE_ADMIN_SEED=true to override.")
         return  # Admin already exists and FORCE_ADMIN_SEED is not set — skip
 
     # Fresh database: create the super admin
