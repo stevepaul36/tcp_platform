@@ -192,7 +192,7 @@ def _migrate_schema():
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login TIMESTAMP WITH TIME ZONE",
         # payments
         """CREATE TABLE IF NOT EXISTS payments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id),
             payment_type VARCHAR(50) NOT NULL,
             amount FLOAT NOT NULL,
@@ -201,8 +201,8 @@ def _migrate_schema():
             reference_type VARCHAR(50) DEFAULT '',
             notes TEXT DEFAULT '',
             transaction_id VARCHAR(100) DEFAULT '',
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         )""",
         "CREATE INDEX IF NOT EXISTS idx_payments_user_id ON payments(user_id)",
         "CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)",
@@ -210,11 +210,11 @@ def _migrate_schema():
         "ALTER TABLE course_groups ADD COLUMN IF NOT EXISTS credits INTEGER DEFAULT 0",
         # course group completion tracking
         """CREATE TABLE IF NOT EXISTS course_group_completions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id),
             group_id INTEGER NOT NULL REFERENCES course_groups(id) ON DELETE CASCADE,
             credits_awarded INTEGER DEFAULT 0,
-            completed_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            completed_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
             UNIQUE(user_id, group_id)
         )""",
         "CREATE INDEX IF NOT EXISTS idx_cgc_user ON course_group_completions(user_id)",
@@ -240,17 +240,17 @@ def _migrate_schema():
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS suspended_reason TEXT DEFAULT ''",
         # manager intern assignments
         """CREATE TABLE IF NOT EXISTS manager_intern_assignments (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             manager_id INTEGER NOT NULL REFERENCES users(id),
             intern_id  INTEGER NOT NULL REFERENCES users(id),
             assigned_by INTEGER REFERENCES users(id),
             notes TEXT DEFAULT '',
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
             UNIQUE(manager_id, intern_id)
         )""",
         # approval requests
         """CREATE TABLE IF NOT EXISTS approval_requests (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             request_type VARCHAR(50) NOT NULL,
             requester_id INTEGER NOT NULL REFERENCES users(id),
             target_user_id INTEGER REFERENCES users(id),
@@ -262,15 +262,15 @@ def _migrate_schema():
             description TEXT DEFAULT '',
             reason TEXT DEFAULT '',
             data_json TEXT DEFAULT '{}',
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
             reviewed_at TIMESTAMP WITH TIME ZONE,
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         )""",
         "CREATE INDEX IF NOT EXISTS idx_ar_status ON approval_requests(status)",
         "CREATE INDEX IF NOT EXISTS idx_ar_type ON approval_requests(request_type)",
         # linkedin claims
         """CREATE TABLE IF NOT EXISTS linkedin_credit_claims (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             user_id INTEGER NOT NULL REFERENCES users(id),
             post_url VARCHAR(500) NOT NULL,
             screenshot_path VARCHAR(500) DEFAULT '',
@@ -280,11 +280,11 @@ def _migrate_schema():
             reviewed_by INTEGER REFERENCES users(id),
             reviewed_at TIMESTAMP WITH TIME ZONE,
             feedback TEXT DEFAULT '',
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         )""",
         # monthly reports
         """CREATE TABLE IF NOT EXISTS monthly_reports (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id SERIAL PRIMARY KEY,
             author_id INTEGER NOT NULL REFERENCES users(id),
             title VARCHAR(255) NOT NULL,
             month VARCHAR(7) NOT NULL,
@@ -292,8 +292,8 @@ def _migrate_schema():
             metrics_json TEXT DEFAULT '{}',
             status VARCHAR(20) DEFAULT 'draft',
             submitted_at TIMESTAMP WITH TIME ZONE,
-            created_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP),
-            updated_at TIMESTAMP WITH TIME ZONE DEFAULT (CURRENT_TIMESTAMP)
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+            updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         )""",
     ]
     from sqlalchemy import text
