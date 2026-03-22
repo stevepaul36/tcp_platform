@@ -138,6 +138,21 @@ def toggle_intern(user_id):
     return redirect(url_for('admin.interns'))
 
 
+@admin_bp.route('/interns/<int:user_id>/verify-email', methods=['POST'])
+@admin_required
+def verify_email(user_id):
+    """Manually verify a user's email — admin only."""
+    user = User.query.get_or_404(user_id)
+    if user.email_verified:
+        flash(f'{user.full_name} email is already verified.', 'info')
+    else:
+        user.email_verified = True
+        db.session.commit()
+        log_activity(current_user.id, 'verify_email', f'Manually verified {user.full_name} ({user.email})')
+        flash(f'Email verified for {user.full_name}.', 'success')
+    return redirect(url_for('admin.intern_detail', user_id=user_id))
+
+
 @admin_bp.route('/interns/<int:user_id>/credits', methods=['POST'])
 @admin_required
 def adjust_credits(user_id):
