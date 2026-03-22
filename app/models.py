@@ -130,12 +130,19 @@ class User(UserMixin, db.Model):
         return bool(self.github_url and self.github_url.strip())
 
     def is_locked(self):
-        if self.locked_until and self.locked_until > utcnow():
+        if not self.locked_until:
+            return False
+        now = utcnow()
+        # Handle both timezone-aware (PostgreSQL) and timezone-naive (SQLite) datetimes
+        locked = self.locked_until
+        if locked.tzinfo is None:
+            from datetime import timezone
+            locked = locked.replace(tzinfo=timezone.utc)
+        if locked > now:
             return True
-        if self.locked_until and self.locked_until <= utcnow():
-            self.locked_until = None
-            self.login_attempts = 0
-            db.session.commit()
+        self.locked_until = None
+        self.login_attempts = 0
+        db.session.commit()
         return False
 
     def record_failed_login(self):

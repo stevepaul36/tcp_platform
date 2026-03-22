@@ -180,19 +180,22 @@ def assign_intern():
             return render_template('product_owner/assign_intern.html',
                                    managers=managers, interns=interns)
 
+        # Batch-check existing to avoid N+1 (one query instead of one per intern)
+        iid_ints = [int(i) for i in intern_ids]
+        existing_ids = set(
+            a.intern_id for a in ManagerInternAssignment.query.filter_by(
+                manager_id=manager_id
+            ).filter(ManagerInternAssignment.intern_id.in_(iid_ints)).all()
+        )
         added = 0
-        for iid in intern_ids:
-            iid = int(iid)
-            existing = ManagerInternAssignment.query.filter_by(
-                manager_id=manager_id, intern_id=iid).first()
-            if not existing:
+        for iid in iid_ints:
+            if iid not in existing_ids:
                 db.session.add(ManagerInternAssignment(
                     manager_id=manager_id, intern_id=iid, assigned_by=current_user.id))
-                # Set manager_id on the intern record for quick lookup
                 intern = db.session.get(User, iid)
                 if intern:
                     intern.manager_id = manager_id
-                create_notification(iid, f'Manager Assigned',
+                create_notification(iid, 'Manager Assigned',
                                     f'You have been assigned to manager {manager.full_name}.',
                                     notification_type='info', link='/')
                 added += 1

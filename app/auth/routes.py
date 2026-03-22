@@ -68,7 +68,7 @@ def login():
             return render_template('auth/login.html')
 
         # ── OTP step — skip entirely for admin roles and when email is not configured ──
-        mail_configured = bool(current_app.config.get('MAIL_USERNAME', '').strip())
+        mail_configured = bool((current_app.config.get('MAIL_USERNAME') or '').strip())
         skip_otp = not mail_configured or user.role in ('admin', 'super_admin')
 
         if not skip_otp:
