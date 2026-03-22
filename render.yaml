@@ -65,26 +65,16 @@ services:
       - key: FORCE_ADMIN_SEED
         value: "false"
 
-      # ── Email (Hostinger SMTP — STARTTLS on 587) ────────────────────────────
-      # To use Gmail: MAIL_SERVER=smtp.gmail.com, create an App Password.
-      # To use SSL on port 465: set MAIL_PORT=465 and MAIL_USE_SSL=true.
-      - key: MAIL_SERVER
-        value: smtp.hostinger.com
-      - key: MAIL_PORT
-        value: "587"
-      - key: MAIL_USE_TLS
-        value: "true"
-      - key: MAIL_USE_SSL
-        value: "false"
-      - key: MAIL_USERNAME
-        sync: false
-      - key: MAIL_PASSWORD
-        sync: false
+      # ── Email via Resend HTTP API ────────────────────────────────────────────
+      # Render Free Tier blocks SMTP (ports 25/465/587) at network level.
+      # Resend uses HTTPS (port 443) — never blocked. Free: 3000 emails/month.
+      # Setup: https://resend.com → API Keys → create key
+      #        Domains → add techcontribution.com → add DNS records in Hostinger
+      - key: RESEND_API_KEY
+        sync: false   # Set this to your re_xxxxxxxxxxxx key
+      # Sender address — must use your verified Resend domain
       - key: MAIL_DEFAULT_SENDER
-        sync: false
-      # Increase from 30 → 45 s to survive Render cold-start SMTP delays.
-      - key: MAIL_TIMEOUT
-        value: "45"
+        value: noreply@techcontribution.com
 
       # ── Maintenance cron (optional) ─────────────────────────────────────────
       # Generate a random secret and set it here AND in your external cron

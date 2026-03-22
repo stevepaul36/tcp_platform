@@ -1,18 +1,21 @@
-"""Email utilities — transactional emails via direct smtplib.
+"""Email utilities — transactional emails via Resend HTTP API.
 
-Render Free Tier notes:
-  • No Celery/Redis available — all sends are synchronous (called from a
-    background thread by the caller when non-blocking behaviour is needed).
-  • Supports STARTTLS (port 587, default) and SSL (port 465).
-  • MAIL_USE_TLS / MAIL_USE_SSL are read as strings from env vars — "false"
-    is always compared explicitly to avoid Python string truthiness bugs.
-  • socket.timeout is caught alongside TimeoutError (they differ pre-3.11).
+Why Resend instead of SMTP:
+  Render Free Tier blocks all outbound SMTP connections (ports 25, 465, 587)
+  at the network level — [Errno 101] Network is unreachable.
+  Resend uses HTTPS (port 443) which is never blocked.
+
+  Free tier: 3,000 emails/month, 100/day — plenty for an internship platform.
+  Sign up: https://resend.com
+  Set RESEND_API_KEY in Render environment variables.
+
+Fallback:
+  If RESEND_API_KEY is not set, emails are skipped gracefully (dev mode).
 """
+import json
 import logging
-import smtplib
-import socket
-from email.mime.multipart import MIMEMultipart
-from email.mime.text import MIMEText
+import urllib.request
+import urllib.error
 from flask import current_app, render_template_string
 
 logger = logging.getLogger('tcp.email')
@@ -57,77 +60,73 @@ _BASE = """
 
 
 def _send(to: str, subject: str, body_html: str) -> bool:
-    """Send a single transactional email via smtplib.
+    """Send email via Resend HTTP API (works on Render free tier).
 
-    Supports:
-      STARTTLS  port 587  MAIL_USE_TLS=true  (default)
-      SSL       port 465  MAIL_USE_SSL=true
-      Plain     port 25   both false (dev only)
-
+    Uses urllib (stdlib only — no extra dependency needed).
     Returns True on success, False on any failure (never raises).
     """
-    # Read server early so it's available in except blocks.
-    server = 'smtp.gmail.com'
-    port   = 587
     try:
-        platform = current_app.config.get('PLATFORM_NAME', 'TCP Platform')
-        username = current_app.config.get('MAIL_USERNAME') or ''
-        password = current_app.config.get('MAIL_PASSWORD') or ''
-        server   = current_app.config.get('MAIL_SERVER', 'smtp.gmail.com')
-        port     = int(current_app.config.get('MAIL_PORT', 587))
-        sender   = current_app.config.get('MAIL_DEFAULT_SENDER') or username or 'noreply@localhost'
-        timeout  = int(current_app.config.get('MAIL_TIMEOUT', 45))  # 45 s for Render cold starts
+        platform  = current_app.config.get('PLATFORM_NAME', 'TCP Platform')
+        api_key   = (current_app.config.get('RESEND_API_KEY') or '').strip()
+        sender    = current_app.config.get('MAIL_DEFAULT_SENDER') or \
+                    current_app.config.get('MAIL_USERNAME') or \
+                    f'noreply@{_get_domain()}'
 
-        # ── FIX 1: env vars arrive as strings — "false" is truthy in Python,
-        #           so never trust the raw value; always compare explicitly. ──
-        use_tls = str(current_app.config.get('MAIL_USE_TLS', 'true')).lower() == 'true'
-        use_ssl = str(current_app.config.get('MAIL_USE_SSL', 'false')).lower() == 'true'
-
-        if not username or not password:
-            logger.warning('Email not configured (MAIL_USERNAME/PASSWORD unset) — skipping send to %s', to)
+        if not api_key:
+            logger.warning(
+                'RESEND_API_KEY not set — skipping email to %s. '
+                'Add it in Render → Environment Variables.', to
+            )
             return False
 
         html = render_template_string(_BASE, platform_name=platform, body=body_html)
 
-        msg = MIMEMultipart('alternative')
-        msg['Subject'] = f'[{platform}] {subject}'
-        msg['From']    = sender
-        msg['To']      = to
-        msg.attach(MIMEText(html, 'html', 'utf-8'))
+        payload = json.dumps({
+            'from':    sender,
+            'to':      [to],
+            'subject': f'[{platform}] {subject}',
+            'html':    html,
+        }).encode('utf-8')
 
-        # ── FIX 2: SMTP_SSL (port 465) is a separate class from SMTP (587). ──
-        #   Using smtplib.SMTP on port 465 produces a silent SMTPConnectError.
-        if use_ssl:
-            ctx = smtplib.SMTP_SSL(server, port, timeout=timeout)
-        else:
-            ctx = smtplib.SMTP(server, port, timeout=timeout)
+        req = urllib.request.Request(
+            'https://api.resend.com/emails',
+            data=payload,
+            headers={
+                'Authorization': f'Bearer {api_key}',
+                'Content-Type':  'application/json',
+            },
+            method='POST',
+        )
 
-        with ctx as smtp:
-            smtp.ehlo()
-            if not use_ssl and use_tls:
-                smtp.starttls()
-                smtp.ehlo()
-            smtp.login(username, password)
-            smtp.sendmail(sender, [to], msg.as_string())
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            resp_body = resp.read().decode()
+            resp_data = json.loads(resp_body)
+            email_id  = resp_data.get('id', 'unknown')
+            logger.info('Email sent via Resend → %s | %s | id=%s', to, subject, email_id)
+            return True
 
-        logger.info('Email sent → %s | %s', to, subject)
-        return True
-
-    except smtplib.SMTPAuthenticationError as exc:
-        logger.error('SMTP auth failed (check MAIL_USERNAME / MAIL_PASSWORD): %s', exc)
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode() if exc.fp else ''
+        logger.error('Resend API error %s → %s (%s): %s', exc.code, to, subject, body)
+        if exc.code == 401:
+            logger.error('Check RESEND_API_KEY — authentication failed')
+        elif exc.code == 422:
+            logger.error('Invalid sender — verify your domain at resend.com/domains')
         return False
-    except smtplib.SMTPConnectError as exc:
-        logger.error('SMTP connect failed %s:%s — %s', server, port, exc)
-        return False
-    # ── FIX 3: smtplib raises socket.timeout, not the builtin TimeoutError.
-    #   On Python < 3.11 these are distinct types; catching only TimeoutError
-    #   lets SMTP timeouts fall through to the generic handler silently. ──
-    except (TimeoutError, socket.timeout) as exc:
-        logger.error('SMTP timeout to %s (Render cold start?) — increase MAIL_TIMEOUT: %s', server, exc)
+    except urllib.error.URLError as exc:
+        logger.error('Resend network error → %s: %s', to, exc.reason)
         return False
     except Exception as exc:
         logger.error('Email send failed → %s (%s): %s', to, subject, exc)
         return False
+
+
+def _get_domain() -> str:
+    """Extract domain from PLATFORM_URL for use as sender domain."""
+    url = current_app.config.get('PLATFORM_URL', '')
+    if url:
+        return url.replace('https://', '').replace('http://', '').split('/')[0]
+    return 'localhost'
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────
@@ -176,5 +175,5 @@ def send_otp_email(user) -> bool:
 
 
 def send_notification_email(to_email: str, subject: str, message_html: str) -> bool:
-    """Send a generic notification email. Called by queue_notification_email in tasks.py."""
+    """Generic notification email — called by celery_tasks.py."""
     return _send(to_email, subject, message_html)

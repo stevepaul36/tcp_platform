@@ -47,7 +47,12 @@ class Config:
     UPLOAD_FOLDER = os.getenv('UPLOAD_FOLDER', 'uploads')
     ALLOWED_EXTENSIONS = {'pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'gif', 'zip'}
 
-    # Email
+    # Email — via Resend HTTP API (works on Render free tier)
+    # Render blocks SMTP (ports 25/465/587). Resend uses HTTPS — never blocked.
+    # Sign up free at https://resend.com → get API key → add domain
+    RESEND_API_KEY = os.getenv('RESEND_API_KEY')
+
+    # Legacy SMTP settings kept for reference / self-hosted deployments
     MAIL_SERVER   = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
     MAIL_PORT     = int(os.getenv('MAIL_PORT', 587))
     # Store as raw strings — email.py compares with .lower() == 'true'
