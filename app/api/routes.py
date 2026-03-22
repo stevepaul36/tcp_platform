@@ -269,3 +269,34 @@ def health():
         'version': '12.0.0',
         'database': db_status,
     })
+
+
+# ──────────────────────────────────────────────
+# MAINTENANCE (Render Free Tier — replaces Celery beat)
+# ──────────────────────────────────────────────
+@api_bp.route('/maintenance/run')
+def run_maintenance():
+    """Trigger scheduled maintenance tasks.
+
+    Render Free Tier has no Celery beat scheduler, so this endpoint is
+    designed to be hit by a free external cron service (e.g. cron-job.org)
+    once or twice a day.
+
+    Authentication: ?key=<MAINTENANCE_SECRET> query param.
+    The secret is set via the MAINTENANCE_SECRET env var in render.yaml.
+
+    Example cron-job.org config:
+      URL:    https://your-app.onrender.com/api/maintenance/run?key=<secret>
+      Method: GET
+      Schedule: daily at 03:00 UTC
+    """
+    import os
+    secret   = os.getenv('MAINTENANCE_SECRET', '')
+    provided = request.args.get('key', '')
+
+    if not secret or not provided or provided != secret:
+        return jsonify({'error': 'Unauthorized'}), 401
+
+    from app.utils.celery_tasks import run_all_maintenance
+    results = run_all_maintenance()
+    return jsonify({'status': 'ok', 'results': results})

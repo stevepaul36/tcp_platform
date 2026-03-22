@@ -48,12 +48,18 @@ class Config:
     ALLOWED_EXTENSIONS = {'pdf', 'doc', 'docx', 'ppt', 'pptx', 'txt', 'md', 'png', 'jpg', 'jpeg', 'gif', 'zip'}
 
     # Email
-    MAIL_SERVER = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
-    MAIL_PORT = int(os.getenv('MAIL_PORT', 587))
-    MAIL_USE_TLS = os.getenv('MAIL_USE_TLS', 'true').lower() == 'true'
+    MAIL_SERVER   = os.getenv('MAIL_SERVER', 'smtp.gmail.com')
+    MAIL_PORT     = int(os.getenv('MAIL_PORT', 587))
+    # Store as raw strings — email.py compares with .lower() == 'true'
+    # so 'false' is never accidentally truthy
+    MAIL_USE_TLS  = os.getenv('MAIL_USE_TLS', 'true')
+    MAIL_USE_SSL  = os.getenv('MAIL_USE_SSL', 'false')
     MAIL_USERNAME = os.getenv('MAIL_USERNAME')
     MAIL_PASSWORD = os.getenv('MAIL_PASSWORD')
     MAIL_DEFAULT_SENDER = os.getenv('MAIL_DEFAULT_SENDER', 'noreply@localhost')
+    MAIL_TIMEOUT  = int(os.getenv('MAIL_TIMEOUT', 45))
+    MAIL_MAX_EMAILS       = None
+    MAIL_ASCII_ATTACHMENTS = False
 
     # Certificate Requirements
     MIN_CREDITS_FOR_CERT = int(os.getenv('MIN_CREDITS_FOR_CERT', 100))
@@ -68,7 +74,7 @@ class Config:
     RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '')
 
     # Rate Limiting
-    RATELIMIT_STORAGE_URI = os.getenv('REDIS_URL', 'memory://')
+    RATELIMIT_STORAGE_URI = os.getenv('REDIS_URL') or 'memory://'
 
     # Caching
     CACHE_TYPE = 'simple'
@@ -95,8 +101,9 @@ class ProductionConfig(Config):
     SESSION_COOKIE_SECURE = True
     REMEMBER_COOKIE_SECURE = True
     REMEMBER_COOKIE_HTTPONLY = True
-    CACHE_TYPE = 'redis'
-    CACHE_REDIS_URL = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
+    # Gracefully degrade to SimpleCache when Redis is unavailable
+    CACHE_TYPE = 'simple' if not os.getenv('REDIS_URL') else 'redis'
+    CACHE_REDIS_URL = os.getenv('REDIS_URL', '')
 
 
 class RenderConfig(Config):

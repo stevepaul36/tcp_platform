@@ -1,69 +1,101 @@
-# TCP Platform - Render.com Infrastructure-as-Code
-# This file enables one-click deployment via Render Blueprint.
-# Visit: https://render.com/deploy to use it.
+# TCP Platform — Render Blueprint (Free Tier)
+# Deploy with: https://render.com/deploy
+#
+# Free Tier constraints addressed here:
+#   • 512 MB RAM  → 1 gunicorn worker only (2 workers risk OOM on cold start)
+#   • Ephemeral disk → no log files, no persistent uploads
+#   • Cold starts (spins down after 15 min idle) → longer SMTP + gunicorn timeout
+#   • No Redis → Celery removed; background tasks use Python threads
 
 services:
-  # ── Web Service ─────────────────────────
   - type: web
     name: tcp-platform
     runtime: python
-    plan: free  # Change to "starter" ($7/mo) for always-on + persistent disk
+    plan: free
 
-    buildCommand: |
-      pip install -r requirements.txt
-      mkdir -p uploads logs backups
+    buildCommand: bash scripts/render_build.sh
 
-    startCommand: gunicorn run:app --bind 0.0.0.0:$PORT --workers 2 --timeout 120 --access-logfile - --error-logfile -
+    # 1 worker: safe for 512 MB RAM.
+    # --timeout 120: covers cold-start delay + SMTP handshake time.
+    # --keep-alive 5: reduces reconnect overhead between health checks.
+    startCommand: >
+      gunicorn run:app
+      --bind 0.0.0.0:$PORT
+      --workers 1
+      --threads 4
+      --timeout 120
+      --keep-alive 5
+      --access-logfile -
+      --error-logfile -
+      --log-level info
 
     healthCheckPath: /api/health
 
     envVars:
       - key: FLASK_ENV
         value: render
+
       - key: SECRET_KEY
-        generateValue: true  # Render auto-generates a 64-char random string
+        generateValue: true
+
       - key: DATABASE_URL
         fromDatabase:
           name: tcp-database
           property: connectionString
+
+      - key: PYTHON_VERSION
+        value: "3.12.0"
+
+      # ── Platform ────────────────────────────────────────────────────────────
       - key: PLATFORM_NAME
         value: TCP Internship Platform
+
       - key: PLATFORM_URL
-        sync: false  # Set manually after custom domain is configured
-      - key: ADMIN_EMAIL
-        sync: false  # Set manually in Render dashboard
-      # ── Super Admin credentials ──────────────────────────────────────────
-      # These create (or update) the login for the super admin account.
-      # Set them in the Render dashboard Environment tab BEFORE first deploy.
+        sync: false   # Set after your custom domain is confirmed
+
+      # ── Super Admin (set BEFORE first deploy) ────────────────────────────────
       - key: SUPER_ADMIN_EMAIL
-        sync: false  # e.g. superadmin@yourdomain.com
+        sync: false
       - key: SUPER_ADMIN_PASSWORD
-        sync: false  # Strong password, change after first login
+        sync: false
       - key: SUPER_ADMIN_FIRST_NAME
-        sync: false  # e.g. Super
+        sync: false
       - key: SUPER_ADMIN_LAST_NAME
-        sync: false  # e.g. Admin
-      # Set FORCE_ADMIN_SEED=true if the DB already exists and you need to
-      # RESET the super admin password from env vars.  Remove after one deploy.
+        sync: false
       - key: FORCE_ADMIN_SEED
         value: "false"
+
+      # ── Email (Hostinger SMTP — STARTTLS on 587) ────────────────────────────
+      # To use Gmail: MAIL_SERVER=smtp.gmail.com, create an App Password.
+      # To use SSL on port 465: set MAIL_PORT=465 and MAIL_USE_SSL=true.
       - key: MAIL_SERVER
-        value: smtp.gmail.com
+        value: smtp.hostinger.com
       - key: MAIL_PORT
         value: "587"
       - key: MAIL_USE_TLS
         value: "true"
+      - key: MAIL_USE_SSL
+        value: "false"
       - key: MAIL_USERNAME
-        sync: false  # Set manually
+        sync: false
       - key: MAIL_PASSWORD
-        sync: false  # Set manually
-      - key: PYTHON_VERSION
-        value: "3.12.0"
+        sync: false
+      - key: MAIL_DEFAULT_SENDER
+        sync: false
+      # Increase from 30 → 45 s to survive Render cold-start SMTP delays.
+      - key: MAIL_TIMEOUT
+        value: "45"
+
+      # ── Maintenance cron (optional) ─────────────────────────────────────────
+      # Generate a random secret and set it here AND in your external cron
+      # service (e.g. cron-job.org) as a header/query param.
+      # The endpoint: GET /api/maintenance/run?key=<MAINTENANCE_SECRET>
+      - key: MAINTENANCE_SECRET
+        generateValue: true
 
 databases:
-  # ── PostgreSQL Database ─────────────────
   - name: tcp-database
-    plan: free  # 256 MB, 97 days retention on free tier
+    plan: free   # 256 MB, 97-day retention on free tier
     databaseName: tcp_platform
     user: tcp_user
-    ipAllowList: []  # Only internal Render services can connect
+    ipAllowList: []  # Internal Render network only

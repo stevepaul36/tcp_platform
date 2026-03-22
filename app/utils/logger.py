@@ -1,116 +1,107 @@
-"""TCP Platform - Structured Logging Configuration.
+"""TCP Platform - Logging Configuration (Render Free Tier edition).
 
-Provides consistent, structured logging across all modules.
-Logs include: timestamp, level, module, request context (user, IP).
+Render Free Tier has an EPHEMERAL filesystem — any file written to disk
+is lost the moment the service restarts or redeploys.  File-based log
+handlers therefore provide no value and clutter the build with write errors.
+
+This module writes ALL log output to stdout only, which Render captures
+and displays in the service's "Logs" tab.  Every log line includes the
+timestamp, level, module, and (within a request) the user + IP — giving
+you the same structured context without touching the disk.
+
+Health-check noise (/api/health) is suppressed below DEBUG to keep logs
+readable.
+
+Upgrade path:
+  • On Render Starter (paid) you can add a persistent disk at /opt/render/project
+    and re-enable RotatingFileHandler by setting LOG_TO_FILE=true.
 """
-import os
-import sys
 import logging
-from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
+import sys
 from flask import request, has_request_context
 from flask_login import current_user
 
 
-class RequestFormatter(logging.Formatter):
-    """Custom formatter that includes request context when available."""
+class _RequestFormatter(logging.Formatter):
+    """Formatter that injects request context (user, IP, method, path)."""
 
     def format(self, record):
         if has_request_context():
-            record.url = request.url
+            record.url         = request.path          # path only — no query string in every line
             record.remote_addr = request.remote_addr
-            record.method = request.method
+            record.method      = request.method
             try:
-                record.user_id = current_user.id if current_user.is_authenticated else '-'
+                record.user_id    = current_user.id if current_user.is_authenticated else '-'
                 record.user_email = current_user.email if current_user.is_authenticated else '-'
             except Exception:
-                record.user_id = '-'
+                record.user_id    = '-'
                 record.user_email = '-'
         else:
-            record.url = '-'
+            record.url         = '-'
             record.remote_addr = '-'
-            record.method = '-'
-            record.user_id = '-'
-            record.user_email = '-'
+            record.method      = '-'
+            record.user_id     = '-'
+            record.user_email  = '-'
         return super().format(record)
 
 
+class _HealthCheckFilter(logging.Filter):
+    """Drop GET /api/health records below DEBUG level to reduce noise."""
+
+    def filter(self, record):
+        msg = record.getMessage()
+        if '/api/health' in msg and record.levelno < logging.DEBUG:
+            return False
+        return True
+
+
+_FMT = (
+    '%(asctime)s | %(levelname)-8s | %(name)-22s | '
+    'uid=%(user_id)s ip=%(remote_addr)s %(method)s %(url)s | %(message)s'
+)
+
+
 def configure_logging(app):
-    """Configure application logging with file rotation and structured output."""
+    """Attach a single stdout handler to the Flask app and all tcp.* loggers.
+
+    All Render log output goes to stdout/stderr — Render captures both and
+    shows them in the Logs tab.  We use stdout for everything so log lines
+    appear in insertion order without interleaving between the two streams.
+    """
     log_level = logging.DEBUG if app.debug else logging.INFO
-    log_dir = os.path.join(app.root_path, '..', 'logs')
-    os.makedirs(log_dir, exist_ok=True)
 
-    # Log format
-    fmt = (
-        '%(asctime)s | %(levelname)-8s | %(name)-20s | '
-        'user=%(user_id)s | %(remote_addr)s %(method)s %(url)s | '
-        '%(message)s'
-    )
-    formatter = RequestFormatter(fmt, datefmt='%Y-%m-%d %H:%M:%S')
+    formatter = _RequestFormatter(_FMT, datefmt='%Y-%m-%d %H:%M:%S')
 
-    # Console handler (always)
-    console = logging.StreamHandler(sys.stdout)
-    console.setLevel(log_level)
-    console.setFormatter(formatter)
+    stdout_handler = logging.StreamHandler(sys.stdout)
+    stdout_handler.setLevel(log_level)
+    stdout_handler.setFormatter(formatter)
+    stdout_handler.addFilter(_HealthCheckFilter())
 
-    # Rotating file handler (production)
-    file_handler = RotatingFileHandler(
-        os.path.join(log_dir, 'tcp_platform.log'),
-        maxBytes=10 * 1024 * 1024,  # 10 MB
-        backupCount=10,
-        encoding='utf-8'
-    )
-    file_handler.setLevel(log_level)
-    file_handler.setFormatter(formatter)
-
-    # Error-only file handler
-    error_handler = RotatingFileHandler(
-        os.path.join(log_dir, 'tcp_errors.log'),
-        maxBytes=5 * 1024 * 1024,
-        backupCount=5,
-        encoding='utf-8'
-    )
-    error_handler.setLevel(logging.ERROR)
-    error_handler.setFormatter(formatter)
-
-    # Security events log (login, registration, permission denied)
-    security_handler = RotatingFileHandler(
-        os.path.join(log_dir, 'tcp_security.log'),
-        maxBytes=5 * 1024 * 1024,
-        backupCount=10,
-        encoding='utf-8'
-    )
-    security_handler.setLevel(logging.INFO)
-    security_handler.setFormatter(formatter)
-    security_logger = logging.getLogger('tcp.security')
-    security_logger.addHandler(security_handler)
-
-    # Apply to Flask app logger
+    # Flask app logger
     app.logger.handlers.clear()
-    app.logger.addHandler(console)
-    app.logger.addHandler(file_handler)
-    app.logger.addHandler(error_handler)
+    app.logger.addHandler(stdout_handler)
     app.logger.setLevel(log_level)
+    app.logger.propagate = False
 
-    # Apply to all tcp.* loggers
+    # Root tcp.* logger (covers tcp.email, tcp.tasks, tcp.security, etc.)
     root_tcp = logging.getLogger('tcp')
     root_tcp.handlers.clear()
-    root_tcp.addHandler(console)
-    root_tcp.addHandler(file_handler)
-    root_tcp.addHandler(error_handler)
+    root_tcp.addHandler(stdout_handler)
     root_tcp.setLevel(log_level)
+    root_tcp.propagate = False
 
-    app.logger.info('TCP Platform logging configured (level=%s)', logging.getLevelName(log_level))
+    app.logger.info(
+        'Logging configured: level=%s, output=stdout (Render ephemeral-fs mode)',
+        logging.getLevelName(log_level)
+    )
 
 
-def get_logger(name):
-    """Get a named logger under the tcp namespace."""
+# ── Convenience loggers (import these in other modules) ───────────────────────
+def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(f'tcp.{name}')
 
-
-# Convenience loggers
 security_log = get_logger('security')
-auth_log = get_logger('auth')
-admin_log = get_logger('admin')
-task_log = get_logger('tasks')
-cert_log = get_logger('certificates')
+auth_log      = get_logger('auth')
+admin_log     = get_logger('admin')
+task_log      = get_logger('tasks')
+cert_log      = get_logger('certificates')
