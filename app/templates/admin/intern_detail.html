@@ -28,7 +28,22 @@
             <div class="flex justify-between"><span class="text-gray-500">GitHub</span><span>{% if intern.github_url %}<a href="{{ intern.github_url }}" class="text-blue-600" target="_blank">Profile <i class="fas fa-external-link-alt text-xs"></i></a>{% else %}<span class="text-red-400">Not set</span>{% endif %}</span></div>
             <div class="flex justify-between"><span class="text-gray-500">LinkedIn</span><span>{% if intern.linkedin_url %}<a href="{{ intern.linkedin_url }}" class="text-blue-600" target="_blank">Profile</a>{% else %}—{% endif %}</span></div>
             <div class="flex justify-between"><span class="text-gray-500">Joined</span><span>{{ intern.created_at.strftime('%b %d, %Y') }}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Email Verified</span>
+                {% if intern.email_verified %}
+                    <span class="text-green-600 font-medium"><i class="fas fa-check-circle"></i> Yes</span>
+                {% else %}
+                    <span class="text-red-500 font-medium"><i class="fas fa-times-circle"></i> No</span>
+                {% endif %}
+            </div>
         </div>
+
+        {% if not intern.email_verified %}
+        <hr class="my-4">
+        <form method="POST" action="{{ url_for('admin.verify_email', user_id=intern.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn-primary text-sm w-full"><i class="fas fa-envelope-check mr-1"></i>Verify Email Manually</button>
+        </form>
+        {% endif %}
 
         {% if current_user.is_super_admin() %}
         <hr class="my-4">
