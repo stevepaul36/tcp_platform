@@ -1,24 +1,97 @@
 {% extends "base.html" %}
-{% block page_title %}Manage Courses{% endblock %}
+{% block page_title %}Courses{% endblock %}
 {% block content %}
-<div class="flex justify-between mb-6"><h3 class="text-lg font-semibold">{{ courses|length }} Courses</h3>
-<div class="flex gap-2">
-<a href="{{ url_for('admin.assign_course') }}" class="btn-secondary text-sm"><i class="fas fa-user-plus mr-1"></i>Assign Course</a>
-<a href="{{ url_for('admin.create_course') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>New Course</a>
-</div></div>
-<div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
-{% for c in courses %}
-<div class="card p-4">
-    <div class="flex items-center justify-between mb-2"><span class="badge badge-{{ c.difficulty }}">{{ c.difficulty|title }}</span>
-    {% if not c.is_published %}<span class="badge badge-danger">Draft</span>{% endif %}</div>
-    <h4 class="font-semibold mb-1">{{ c.title }}</h4>
-    <p class="text-sm text-gray-500 mb-3">{{ c.credits }} credits · {{ c.duration_minutes }} min · {{ c.completion_count }} completed</p>
-    <div class="flex gap-2"><a href="{{ url_for('admin.edit_course', course_id=c.id) }}" class="btn-secondary text-xs">Edit</a>
-    {% if current_user.is_super_admin() %}
-    <form method="POST" action="{{ url_for('admin.delete_course', course_id=c.id) }}" onsubmit="return confirm('Delete this course?')">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button type="submit" class="btn-danger text-xs">Delete</button></form>
-    {% endif %}</div>
-</div>
-{% endfor %}
+<div class="space-y-4">
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">Courses</h1>
+      <p class="text-sm text-gray-500">Manage course library. New courses go through Draft → PM Approval → Published.</p>
+    </div>
+    <a href="{{ url_for('admin.create_course') }}" class="btn-primary">+ New Course</a>
+  </div>
+
+  <!-- Status Filter Tabs -->
+  <div class="flex gap-2 flex-wrap">
+    {% for s, label in [('', 'All'), ('published', 'Published'), ('pending_approval', 'Pending Approval'), ('draft', 'Draft'), ('delete_requested', 'Delete Requested')] %}
+    <a href="{{ url_for('admin.courses', status=s) }}"
+       class="px-3 py-1 rounded-full text-sm font-medium border {{ 'bg-indigo-600 text-white border-indigo-600' if status_filter == s else 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50' }}">
+      {{ label }}
+    </a>
+    {% endfor %}
+  </div>
+
+  <!-- Course Table -->
+  <div class="card overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50 text-gray-600 text-xs uppercase">
+        <tr>
+          <th class="px-4 py-3 text-left">Course</th>
+          <th class="px-4 py-3 text-left">UID</th>
+          <th class="px-4 py-3 text-left">Type</th>
+          <th class="px-4 py-3 text-left">Status</th>
+          <th class="px-4 py-3 text-left">Credits</th>
+          <th class="px-4 py-3 text-left">AI</th>
+          <th class="px-4 py-3 text-left">Actions</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-100">
+        {% for course in courses %}
+        <tr class="hover:bg-gray-50">
+          <td class="px-4 py-3">
+            <div class="font-medium text-gray-900">{{ course.title }}</div>
+            <div class="text-xs text-gray-400">{{ course.category }} &middot; {{ course.difficulty }}</div>
+          </td>
+          <td class="px-4 py-3">
+            <code class="text-xs bg-gray-100 px-1 rounded">{{ course.course_uid or '—' }}</code>
+          </td>
+          <td class="px-4 py-3">
+            {% if course.content_type == 'video' %}<span class="text-xs bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full">Video</span>
+            {% elif course.content_type == 'text' %}<span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Text</span>
+            {% else %}<span class="text-xs bg-purple-100 text-purple-700 px-2 py-0.5 rounded-full">Mixed</span>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            {% if course.status == 'published' %}<span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">Published</span>
+            {% elif course.status == 'pending_approval' %}<span class="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full font-medium">Pending Approval</span>
+            {% elif course.status == 'draft' %}<span class="text-xs bg-gray-200 text-gray-600 px-2 py-0.5 rounded-full font-medium">Draft</span>
+            {% elif course.status == 'delete_requested' %}<span class="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-medium">Delete Requested</span>
+            {% elif course.status == 'awaiting_super_admin_delete' %}<span class="text-xs bg-red-200 text-red-800 px-2 py-0.5 rounded-full font-medium">Awaiting Super Admin</span>
+            {% else %}<span class="text-xs bg-gray-100 text-gray-500 px-2 py-0.5 rounded-full">{{ course.status }}</span>{% endif %}
+          </td>
+          <td class="px-4 py-3 text-gray-600">{{ course.credits }}</td>
+          <td class="px-4 py-3">
+            {% if course.llm_generated %}<span title="AI Generated" class="text-indigo-500 text-lg">&#128161;</span>{% endif %}
+          </td>
+          <td class="px-4 py-3">
+            <div class="flex gap-2 flex-wrap">
+              <a href="{{ url_for('admin.edit_course', course_id=course.id) }}" class="btn-secondary text-xs py-1 px-2">Edit</a>
+
+              {% if course.status not in ('delete_requested', 'awaiting_super_admin_delete') %}
+              <!-- Soft delete: any admin can request -->
+              <form method="POST" action="{{ url_for('admin.request_delete_course', course_id=course.id) }}"
+                    onsubmit="return confirm('Request deletion of this course? It will go through an approval workflow.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="reason" value="">
+                <button type="submit" class="text-xs py-1 px-2 rounded border border-orange-300 text-orange-600 hover:bg-orange-50">Request Delete</button>
+              </form>
+              {% endif %}
+
+              {% if current_user.is_super_admin() and course.status in ('delete_requested', 'awaiting_super_admin_delete') %}
+              <!-- Permanent delete: super_admin only, after approval -->
+              <form method="POST" action="{{ url_for('admin.delete_course', course_id=course.id) }}"
+                    onsubmit="return confirm('PERMANENTLY delete this course? This cannot be undone.')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="text-xs py-1 px-2 rounded border border-red-400 text-red-600 hover:bg-red-50 font-semibold">Delete Permanently</button>
+              </form>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="7" class="px-4 py-8 text-center text-gray-400">No courses found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
 {% endblock %}

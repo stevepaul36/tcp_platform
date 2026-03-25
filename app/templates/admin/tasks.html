@@ -1,17 +1,85 @@
 {% extends "base.html" %}
 {% block page_title %}Manage Tasks{% endblock %}
 {% block content %}
-<div class="flex items-center justify-between mb-6">
-    <div class="flex gap-2">
-        <a href="{{ url_for('admin.tasks') }}" class="{% if not current_status %}btn-primary{% else %}btn-secondary{% endif %} text-sm">All</a>
-        <a href="{{ url_for('admin.tasks', status='pending') }}" class="{% if current_status == 'pending' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Pending</a>
-        <a href="{{ url_for('admin.tasks', status='completed') }}" class="{% if current_status == 'completed' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Completed</a>
-    </div>
-    <a href="{{ url_for('admin.create_task') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>New Task</a>
+<div class="space-y-4">
+  <div class="flex items-center justify-between">
+    <h1 class="text-2xl font-bold text-gray-900">Tasks</h1>
+    <a href="{{ url_for('admin.create_task') }}" class="btn-primary text-sm">+ New Task</a>
+  </div>
+
+  <!-- Filters -->
+  <div class="flex flex-wrap gap-2">
+    <a href="{{ url_for('admin.tasks') }}" class="{{ 'btn-primary' if not current_status and not current_approval else 'btn-secondary' }} text-sm">All</a>
+    <a href="{{ url_for('admin.tasks', approval='awaiting_approval') }}"
+       class="{{ 'btn-primary' if current_approval == 'awaiting_approval' else 'btn-secondary' }} text-sm">
+      &#9203; Awaiting Approval
+    </a>
+    <a href="{{ url_for('admin.tasks', approval='approved') }}"
+       class="{{ 'btn-primary' if current_approval == 'approved' else 'btn-secondary' }} text-sm">&#10003; Approved</a>
+    <a href="{{ url_for('admin.tasks', status='pending') }}"
+       class="{{ 'btn-primary' if current_status == 'pending' else 'btn-secondary' }} text-sm">Pending</a>
+    <a href="{{ url_for('admin.tasks', status='in_progress') }}"
+       class="{{ 'btn-primary' if current_status == 'in_progress' else 'btn-secondary' }} text-sm">In Progress</a>
+    <a href="{{ url_for('admin.tasks', status='completed') }}"
+       class="{{ 'btn-primary' if current_status == 'completed' else 'btn-secondary' }} text-sm">Completed</a>
+  </div>
+
+  <div class="card overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-gray-50">
+        <tr>
+          <th class="text-left p-4 font-medium text-gray-600">Task</th>
+          <th class="text-left p-4 font-medium text-gray-600">Assigned To</th>
+          <th class="text-center p-4 font-medium text-gray-600">Approval</th>
+          <th class="text-center p-4 font-medium text-gray-600">Priority</th>
+          <th class="text-center p-4 font-medium text-gray-600">Status</th>
+          <th class="text-center p-4 font-medium text-gray-600">Credits</th>
+          <th class="text-center p-4 font-medium text-gray-600">Due</th>
+          <th class="text-center p-4 font-medium text-gray-600">AI</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-50">
+        {% for t in tasks %}
+        <tr class="hover:bg-gray-50 {{ 'opacity-60' if t.approval_status == 'awaiting_approval' }}">
+          <td class="p-4">
+            <div class="font-medium text-gray-900">{{ t.title }}</div>
+            {% if t.linked_course %}
+            <div class="text-xs text-gray-400 mt-0.5">
+              &#128196; <a href="{{ url_for('admin.courses') }}" class="text-indigo-500 hover:underline">{{ t.linked_course.title }}</a>
+            </div>
+            {% endif %}
+          </td>
+          <td class="p-4 text-gray-500">{{ t.assignee.full_name }}</td>
+          <td class="p-4 text-center">
+            {% if t.approval_status == 'awaiting_approval' %}
+              <span class="text-xs bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded-full font-medium">Awaiting</span>
+            {% elif t.approval_status == 'approved' %}
+              <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">Approved</span>
+            {% elif t.approval_status == 'rejected' %}
+              <span class="text-xs bg-red-100 text-red-700 px-2 py-0.5 rounded-full font-medium">Rejected</span>
+            {% else %}
+              <span class="text-xs text-gray-400">—</span>
+            {% endif %}
+          </td>
+          <td class="p-4 text-center">
+            <span class="badge badge-{{ t.priority }}">{{ t.priority|title }}</span>
+          </td>
+          <td class="p-4 text-center">
+            <span class="badge badge-{{ t.status }}">{{ t.status|replace('_',' ')|title }}</span>
+          </td>
+          <td class="p-4 text-center font-semibold text-yellow-600">{{ t.credits }}</td>
+          <td class="p-4 text-center text-gray-400 text-xs">
+            {% if t.due_date %}{{ t.due_date.strftime('%b %d') }}{% else %}—{% endif %}
+          </td>
+          <td class="p-4 text-center">
+            {% if t.llm_generated %}<span title="AI Generated" class="text-indigo-500">&#128161;</span>{% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="8" class="p-8 text-center text-gray-400">No tasks found.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
-<div class="card overflow-hidden"><table class="w-full text-sm">
-<thead class="bg-gray-50"><tr><th class="text-left p-4 font-medium text-gray-600">Task</th><th class="text-left p-4 font-medium text-gray-600">Assigned To</th><th class="text-center p-4 font-medium text-gray-600">Priority</th><th class="text-center p-4 font-medium text-gray-600">Status</th><th class="text-center p-4 font-medium text-gray-600">Credits</th><th class="text-center p-4 font-medium text-gray-600">Due</th></tr></thead>
-<tbody class="divide-y divide-gray-50">
-{% for t in tasks %}<tr class="hover:bg-gray-50"><td class="p-4 font-medium">{{ t.title }}</td><td class="p-4 text-gray-500">{{ t.assignee.full_name }}</td><td class="p-4 text-center"><span class="badge badge-{{ t.priority }}">{{ t.priority|title }}</span></td><td class="p-4 text-center"><span class="badge badge-{{ t.status }}">{{ t.status|replace('_',' ')|title }}</span></td><td class="p-4 text-center font-semibold text-yellow-600">{{ t.credits }}</td><td class="p-4 text-center text-gray-400">{% if t.due_date %}{{ t.due_date.strftime('%b %d') }}{% else %}—{% endif %}</td></tr>{% endfor %}
-</tbody></table></div>
 {% endblock %}

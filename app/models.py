@@ -25,6 +25,11 @@ def generate_cert_number():
     return f"TCP-{datetime.now().strftime('%Y%m')}-{uuid.uuid4().hex[:8].upper()}"
 
 
+def generate_course_uid():
+    """Generate a unique course identifier like CRS-2024-ABCD1234."""
+    return f"CRS-{datetime.now().strftime('%Y%m')}-{uuid.uuid4().hex[:8].upper()}"
+
+
 # ──────────────────────────────────────────────
 # USER MODEL
 # ──────────────────────────────────────────────
@@ -288,15 +293,30 @@ class Course(db.Model):
     __tablename__ = 'courses'
 
     id = db.Column(db.Integer, primary_key=True)
+    # ── Unique human-readable course identifier (e.g. CRS-202403-ABCD1234)
+    course_uid = db.Column(db.String(50), unique=True, nullable=False, default=generate_course_uid, index=True)
     title = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=False)
-    video_url = db.Column(db.String(500), nullable=False)
+    # ── Content & format ──────────────────────────────────────────────────
+    content_type = db.Column(db.String(20), default='video')  # video | text | mixed
+    video_url = db.Column(db.String(500), default='')
+    text_content = db.Column(db.Text, default='')             # markdown / HTML rich text
+    source_url = db.Column(db.String(500), default='')        # freeCodeCamp / external URL
+    # ── Meta ──────────────────────────────────────────────────────────────
     thumbnail_url = db.Column(db.String(500), default='')
     credits = db.Column(db.Integer, default=10)
     duration_minutes = db.Column(db.Integer, default=0)
     category = db.Column(db.String(100), default='General')
     difficulty = db.Column(db.String(20), default='beginner')  # beginner, intermediate, advanced
-    is_published = db.Column(db.Boolean, default=True)
+    # ── Lifecycle status ──────────────────────────────────────────────────
+    # draft | pending_approval | published | delete_requested | deleted
+    status = db.Column(db.String(30), default='draft', nullable=False, index=True)
+    # Keep legacy is_published for backward compatibility (derived from status)
+    is_published = db.Column(db.Boolean, default=False)
+    # ── LLM generation metadata ───────────────────────────────────────────
+    llm_generated = db.Column(db.Boolean, default=False)
+    llm_prompt_used = db.Column(db.Text, default='')
+    # ── Ordering / ownership ──────────────────────────────────────────────
     order = db.Column(db.Integer, default=0)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'))
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
@@ -350,7 +370,8 @@ class Task(db.Model):
     assigned_by = db.Column(db.Integer, db.ForeignKey('users.id'))
     credits = db.Column(db.Integer, default=10)
     priority = db.Column(db.String(20), default='normal')  # normal, high, urgent
-    status = db.Column(db.String(20), default='pending', index=True)   # pending, in_progress, completed, overdue
+    status = db.Column(db.String(20), default='pending', index=True)
+    # pending, in_progress, completed, overdue
     due_date = db.Column(db.DateTime(timezone=True), nullable=True)
     completed_at = db.Column(db.DateTime(timezone=True), nullable=True)
     created_at = db.Column(db.DateTime(timezone=True), default=utcnow)
@@ -361,14 +382,28 @@ class Task(db.Model):
         db.Index('idx_task_status_due', 'status', 'due_date'),
     )
 
+    # ── Approval workflow ─────────────────────────────────────────────────
+    approval_status = db.Column(db.String(20), default='awaiting_approval', index=True)
+    # awaiting_approval | approved | rejected
+    # ── Course mapping ────────────────────────────────────────────────────
+    course_id = db.Column(db.Integer, db.ForeignKey('courses.id'), nullable=True)
+    # ── LLM metadata ─────────────────────────────────────────────────────
+    llm_generated = db.Column(db.Boolean, default=False)
+
     submissions = db.relationship('Submission', backref='task', lazy='dynamic', cascade='all, delete-orphan')
     assigner = db.relationship('User', foreign_keys=[assigned_by])
+    linked_course = db.relationship('Course', foreign_keys=[course_id])
 
     @property
     def is_overdue(self):
         if self.due_date and self.status not in ('completed',) and self.due_date < utcnow():
             return True
         return False
+
+    @property
+    def is_active(self):
+        """Task is active/visible to intern only after approval."""
+        return self.approval_status == 'approved'
 
     def __repr__(self):
         return f'<Task {self.title}>'
@@ -922,6 +957,7 @@ class ApprovalRequest(db.Model):
         'capacity_increase': 'Intern Capacity Increase',
         'linkedin_credit':   'LinkedIn Credit Claim',
         'extension':         'Deadline Extension',
+        'course_deletion':   'Course Deletion Request',
     }
 
     @property

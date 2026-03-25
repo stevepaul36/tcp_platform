@@ -74,6 +74,9 @@ class Config:
     PRIORITY_QUEUE_DAYS = int(os.getenv('PRIORITY_QUEUE_DAYS', 7))
     PRIORITY_UPGRADE_FEE = float(os.getenv('PRIORITY_UPGRADE_FEE', 10.00))
 
+    # Anthropic LLM
+    ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
+
     # Razorpay
     RAZORPAY_KEY_ID     = os.getenv('RAZORPAY_KEY_ID', '')
     RAZORPAY_KEY_SECRET = os.getenv('RAZORPAY_KEY_SECRET', '')

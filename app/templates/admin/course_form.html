@@ -1,33 +1,241 @@
 {% extends "base.html" %}
-{% block page_title %}{% if course %}Edit Course{% else %}New Course{% endif %}{% endblock %}
+{% block page_title %}{% if course %}Edit Course — {{ course.title }}{% else %}New Course{% endif %}{% endblock %}
 {% block content %}
-<div class="max-w-2xl mx-auto"><div class="card p-6">
-<form method="POST" class="space-y-4">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div><label class="block text-sm font-medium text-gray-700 mb-1">Title *</label>
-    <input type="text" name="title" required value="{{ course.title if course else '' }}"></div>
-    <div><label class="block text-sm font-medium text-gray-700 mb-1">Description *</label>
-    <textarea name="description" rows="4" required>{{ course.description if course else '' }}</textarea></div>
-    <div><label class="block text-sm font-medium text-gray-700 mb-1">Video URL *</label>
-    <input type="url" name="video_url" required value="{{ course.video_url if course else '' }}" placeholder="YouTube or Vimeo URL"></div>
-    <div><label class="block text-sm font-medium text-gray-700 mb-1">Thumbnail URL</label>
-    <input type="url" name="thumbnail_url" value="{{ course.thumbnail_url if course else '' }}"></div>
-    <div class="grid grid-cols-3 gap-4">
-        <div><label class="block text-sm font-medium text-gray-700 mb-1">Credits</label>
-        <input type="number" name="credits" value="{{ course.credits if course else 10 }}"></div>
-        <div><label class="block text-sm font-medium text-gray-700 mb-1">Duration (min)</label>
-        <input type="number" name="duration_minutes" value="{{ course.duration_minutes if course else 0 }}"></div>
-        <div><label class="block text-sm font-medium text-gray-700 mb-1">Difficulty</label>
-        <select name="difficulty">
-            <option value="beginner" {% if course and course.difficulty == 'beginner' %}selected{% endif %}>Beginner</option>
+<div class="max-w-3xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">{% if course %}Edit Course{% else %}Create New Course{% endif %}</h1>
+      {% if not course %}
+      <p class="text-sm text-gray-500 mt-1">Course will be saved as <strong>Draft</strong> and sent for Product Manager approval before publishing.</p>
+      {% endif %}
+      {% if course %}
+      <p class="text-xs text-gray-400 mt-1">Course UID: <code class="bg-gray-100 px-1 rounded">{{ course.course_uid }}</code>
+        &mdash; Status: <span class="font-semibold capitalize">{{ course.status | replace('_', ' ') }}</span></p>
+      {% endif %}
+    </div>
+    <a href="{{ url_for('admin.courses') }}" class="btn-secondary">&larr; Back to Courses</a>
+  </div>
+
+  <!-- LLM Auto-Generate Panel (new courses only) -->
+  {% if not course %}
+  <div class="card p-5 border-2 border-indigo-200 bg-indigo-50">
+    <h2 class="font-semibold text-indigo-800 mb-1 flex items-center gap-2">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+      Auto-Generate Course from URL
+    </h2>
+    <p class="text-sm text-indigo-600 mb-3">Paste a freeCodeCamp, Udemy, YouTube, or any course URL — AI will extract a structured course definition.</p>
+    <div class="flex gap-2">
+      <input type="url" id="llm_source_url" placeholder="https://www.freecodecamp.org/learn/..." class="flex-1 text-sm" />
+      <button type="button" id="btn_generate_course" class="btn-primary text-sm px-4">
+        <span id="gen_btn_text">&#10024; Generate</span>
+        <span id="gen_btn_spin" class="hidden">&#9203; Analyzing&hellip;</span>
+      </button>
+    </div>
+    <div id="llm_error" class="hidden mt-2 text-sm text-red-600 font-medium"></div>
+    <div id="llm_dup_warning" class="hidden mt-2 p-2 bg-yellow-50 border border-yellow-300 rounded text-sm text-yellow-800"></div>
+    <div id="llm_success" class="hidden mt-2 text-sm text-green-700 font-medium">&#10003; Form filled from AI analysis. Review fields and submit.</div>
+  </div>
+  {% endif %}
+
+  <!-- Main Form -->
+  <div class="card p-6">
+    <form method="POST" class="space-y-5" id="course_form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="llm_generated" id="form_llm_generated" value="0">
+      <input type="hidden" name="llm_prompt_used" id="form_llm_prompt" value="">
+
+      <!-- Title -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Title <span class="text-red-500">*</span></label>
+        <input type="text" name="title" id="field_title" required maxlength="255"
+               value="{{ course.title if course else '' }}" class="w-full"
+               placeholder="e.g. JavaScript Fundamentals for Beginners">
+      </div>
+
+      <!-- Description -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Description <span class="text-red-500">*</span></label>
+        <textarea name="description" id="field_description" rows="3" required class="w-full"
+                  placeholder="What will learners achieve?">{{ course.description if course else '' }}</textarea>
+      </div>
+
+      <!-- Content Type -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-2">Content Type <span class="text-red-500">*</span></label>
+        <div class="flex gap-6">
+          {% set ct = course.content_type if course else 'video' %}
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="radio" name="content_type" value="video" {% if ct == 'video' %}checked{% endif %} onchange="toggleContentFields()">
+            <span>&#127916; Video</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="radio" name="content_type" value="text" {% if ct == 'text' %}checked{% endif %} onchange="toggleContentFields()">
+            <span>&#128196; Text / Article</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="radio" name="content_type" value="mixed" {% if ct == 'mixed' %}checked{% endif %} onchange="toggleContentFields()">
+            <span>&#128293; Mixed (Video + Text)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Source URL -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Source URL</label>
+        <input type="url" name="source_url" id="field_source_url"
+               value="{{ course.source_url if course else '' }}"
+               placeholder="freeCodeCamp, Udemy, YouTube, or any external link" class="w-full">
+        <p class="text-xs text-gray-400 mt-1">Original course link for reference and AI extraction.</p>
+      </div>
+
+      <!-- Video URL -->
+      <div id="video_url_section">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Video URL</label>
+        <input type="url" name="video_url" id="field_video_url"
+               value="{{ course.video_url if course else '' }}"
+               placeholder="YouTube embed or direct video URL" class="w-full">
+      </div>
+
+      <!-- Text Content -->
+      <div id="text_content_section" class="hidden">
+        <label class="block text-sm font-medium text-gray-700 mb-1">Text / Article Content</label>
+        <textarea name="text_content" id="field_text_content" rows="8" class="w-full font-mono text-sm"
+                  placeholder="Markdown or HTML content for text-based learning modules...">{{ course.text_content if course else '' }}</textarea>
+        <p class="text-xs text-gray-400 mt-1">Supports Markdown. Used for text-only or mixed content modules.</p>
+      </div>
+
+      <!-- Thumbnail -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Thumbnail URL</label>
+        <input type="url" name="thumbnail_url" id="field_thumbnail_url"
+               value="{{ course.thumbnail_url if course else '' }}"
+               placeholder="https://..." class="w-full">
+      </div>
+
+      <!-- Meta Grid -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Credits</label>
+          <input type="number" name="credits" id="field_credits" min="1" max="200"
+                 value="{{ course.credits if course else 10 }}" class="w-full">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Duration (min)</label>
+          <input type="number" name="duration_minutes" id="field_duration" min="0"
+                 value="{{ course.duration_minutes if course else 0 }}" class="w-full">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Difficulty</label>
+          <select name="difficulty" id="field_difficulty" class="w-full">
+            <option value="beginner" {% if not course or course.difficulty == 'beginner' %}selected{% endif %}>Beginner</option>
             <option value="intermediate" {% if course and course.difficulty == 'intermediate' %}selected{% endif %}>Intermediate</option>
             <option value="advanced" {% if course and course.difficulty == 'advanced' %}selected{% endif %}>Advanced</option>
-        </select></div>
-    </div>
-    <div><label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
-    <input type="text" name="category" value="{{ course.category if course else 'General' }}"></div>
-    <label class="flex items-center gap-2"><input type="checkbox" name="is_published" {% if not course or course.is_published %}checked{% endif %}><span class="text-sm text-gray-700">Published</span></label>
-    <div class="flex gap-3"><button type="submit" class="btn-primary">{% if course %}Update{% else %}Create{% endif %} Course</button>
-    <a href="{{ url_for('admin.courses') }}" class="btn-secondary">Cancel</a></div>
-</form></div></div>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Category</label>
+          <input type="text" name="category" id="field_category"
+                 value="{{ course.category if course else 'General' }}" class="w-full">
+        </div>
+      </div>
+
+      <!-- AI Modules Preview -->
+      <div id="modules_preview" class="hidden">
+        <label class="block text-sm font-medium text-gray-700 mb-2">AI-Suggested Modules</label>
+        <div id="modules_list" class="space-y-1 text-sm text-gray-600 bg-gray-50 rounded p-3 border"></div>
+      </div>
+
+      {% if not course %}
+      <div class="bg-blue-50 border border-blue-200 rounded p-3 text-sm text-blue-700">
+        <strong>Approval Workflow:</strong> This course will be saved in <em>Draft</em> status and sent to the Product Manager for review. It will be published only after approval.
+      </div>
+      {% endif %}
+
+      <div class="flex gap-3 pt-2">
+        <button type="submit" class="btn-primary">
+          {% if course %}Save Changes{% else %}Submit for Approval{% endif %}
+        </button>
+        <a href="{{ url_for('admin.courses') }}" class="btn-secondary">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+function toggleContentFields() {
+  const ct = document.querySelector('input[name="content_type"]:checked').value;
+  const videoSection = document.getElementById('video_url_section');
+  const textSection = document.getElementById('text_content_section');
+  videoSection.classList.toggle('hidden', ct === 'text');
+  textSection.classList.toggle('hidden', ct === 'video');
+}
+toggleContentFields();
+
+const btnGen = document.getElementById('btn_generate_course');
+if (btnGen) {
+  btnGen.addEventListener('click', async () => {
+    const url = document.getElementById('llm_source_url').value.trim();
+    const errEl = document.getElementById('llm_error');
+    const sucEl = document.getElementById('llm_success');
+    const dupEl = document.getElementById('llm_dup_warning');
+    const btnText = document.getElementById('gen_btn_text');
+    const btnSpin = document.getElementById('gen_btn_spin');
+    errEl.classList.add('hidden'); sucEl.classList.add('hidden'); dupEl.classList.add('hidden');
+    if (!url) { errEl.textContent = 'Please enter a course URL first.'; errEl.classList.remove('hidden'); return; }
+    btnText.classList.add('hidden'); btnSpin.classList.remove('hidden'); btnGen.disabled = true;
+    try {
+      const resp = await fetch('{{ url_for("admin.llm_generate_course") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+        body: JSON.stringify({ url })
+      });
+      if (!resp.ok) throw new Error('Server error: ' + resp.status);
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+
+      document.getElementById('field_title').value = data.title || '';
+      document.getElementById('field_description').value = data.description || '';
+      document.getElementById('field_credits').value = data.credits || 10;
+      document.getElementById('field_duration').value = data.duration_minutes || 0;
+      document.getElementById('field_category').value = data.category || 'General';
+      document.getElementById('field_source_url').value = url;
+      if (data.difficulty) document.getElementById('field_difficulty').value = data.difficulty;
+      if (data.content_type) {
+        const radio = document.querySelector('input[name="content_type"][value="' + data.content_type + '"]');
+        if (radio) { radio.checked = true; toggleContentFields(); }
+      }
+      if (data.modules && data.modules.length) {
+        document.getElementById('modules_list').innerHTML = data.modules.map((m, i) =>
+          '<div><span class="text-gray-400">' + (i+1) + '.</span> <strong>' + m.title + '</strong> <span class="text-xs text-gray-400">[' + m.type + ']</span> — ' + (m.description||'')+'</div>'
+        ).join('');
+        document.getElementById('modules_preview').classList.remove('hidden');
+      }
+      document.getElementById('form_llm_generated').value = '1';
+      document.getElementById('form_llm_prompt').value = url;
+
+      // Duplicate check
+      const dupResp = await fetch('{{ url_for("admin.llm_check_duplicate") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+        body: JSON.stringify({ title: data.title, description: data.description })
+      });
+      if (dupResp.ok) {
+        const dupData = await dupResp.json();
+        if (dupData.is_duplicate) {
+          dupEl.textContent = 'Warning: Possible duplicate detected — ' + dupData.reason;
+          dupEl.classList.remove('hidden');
+        }
+      }
+      sucEl.classList.remove('hidden');
+    } catch (err) {
+      errEl.textContent = 'Error: ' + err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btnText.classList.remove('hidden'); btnSpin.classList.add('hidden'); btnGen.disabled = false;
+    }
+  });
+}
+</script>
 {% endblock %}

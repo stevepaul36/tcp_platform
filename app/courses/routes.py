@@ -14,7 +14,7 @@ from . import courses_bp
 def index():
     category   = request.args.get('category', '')
     difficulty = request.args.get('difficulty', '')
-    query = Course.query.filter_by(is_published=True)
+    query = Course.query.filter_by(status='published', is_published=True)
     if category:
         query = query.filter_by(category=category)
     if difficulty:

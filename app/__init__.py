@@ -295,6 +295,30 @@ def _migrate_schema():
             created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
             updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         )""",
+
+        # ── v13: LLM + Approval Workflow additions ──────────────────────────
+        # Course: unique UID, lifecycle status, content type, text content, source URL, LLM flags
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS course_uid VARCHAR(50) UNIQUE",
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS status VARCHAR(30) DEFAULT 'published'",
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS content_type VARCHAR(20) DEFAULT 'video'",
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS text_content TEXT DEFAULT ''",
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS source_url VARCHAR(500) DEFAULT ''",
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS llm_generated BOOLEAN DEFAULT FALSE",
+        "ALTER TABLE courses ADD COLUMN IF NOT EXISTS llm_prompt_used TEXT DEFAULT ''",
+        "CREATE INDEX IF NOT EXISTS idx_courses_status ON courses(status)",
+        "CREATE INDEX IF NOT EXISTS idx_courses_uid ON courses(course_uid)",
+        # Backfill: existing published courses get proper status + uid
+        "UPDATE courses SET status='published' WHERE is_published=TRUE AND status IS NULL",
+        "UPDATE courses SET status='draft' WHERE is_published=FALSE AND status IS NULL",
+        """UPDATE courses SET course_uid = 'CRS-' || TO_CHAR(created_at, 'YYYYMM') || '-' || UPPER(SUBSTRING(MD5(RANDOM()::TEXT) FROM 1 FOR 8))
+           WHERE course_uid IS NULL""",
+        # Task: approval workflow columns + course mapping + LLM flag
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) DEFAULT 'approved'",
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS course_id INTEGER REFERENCES courses(id)",
+        "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS llm_generated BOOLEAN DEFAULT FALSE",
+        "CREATE INDEX IF NOT EXISTS idx_tasks_approval_status ON tasks(approval_status)",
+        # Backfill: existing tasks are already 'approved' (pre-workflow)
+        "UPDATE tasks SET approval_status='approved' WHERE approval_status IS NULL",
     ]
     from sqlalchemy import text
     import logging

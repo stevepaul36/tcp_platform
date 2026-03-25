@@ -11,7 +11,10 @@ def index():
     status = request.args.get('status', '')
     priority = request.args.get('priority', '')
 
+    # Interns only see tasks that have been approved by Manager/PM
     query = Task.query.filter_by(intern_id=current_user.id)
+    if not current_user.is_admin():
+        query = query.filter_by(approval_status='approved')
     if status:
         query = query.filter_by(status=status)
     if priority:

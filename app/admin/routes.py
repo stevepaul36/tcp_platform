@@ -1,4 +1,5 @@
 """Admin Routes - Full administration panel."""
+import json
 from datetime import datetime, timezone, timedelta
 from functools import wraps
 from flask import render_template, request, flash, redirect, url_for, current_app, jsonify
@@ -10,6 +11,8 @@ from ..models import (db, User, Course, CourseProgress, Task, Submission,
                       CourseGroupCompletion, ApprovalRequest, MonthlyReport,
                       ManagerInternAssignment, LinkedInCreditClaim,
                       create_notification, log_activity, utcnow)
+from ..utils.llm_service import (generate_task_from_use_case, generate_course_from_url,
+                                  suggest_courses_for_task, check_duplicate_course)
 from . import admin_bp
 
 
@@ -176,63 +179,261 @@ def adjust_credits(user_id):
 @admin_bp.route('/courses')
 @admin_required
 def courses():
-    all_courses = Course.query.order_by(Course.order, Course.created_at.desc()).all()
-    return render_template('admin/courses.html', courses=all_courses)
+    status_filter = request.args.get('status', '')
+    query = Course.query
+    if status_filter:
+        query = query.filter_by(status=status_filter)
+    all_courses = query.order_by(Course.order, Course.created_at.desc()).all()
+    return render_template('admin/courses.html', courses=all_courses,
+                           status_filter=status_filter)
 
 
 @admin_bp.route('/courses/new', methods=['GET', 'POST'])
 @admin_required
 def create_course():
+    """
+    Create a course in DRAFT state, then submit an ApprovalRequest to the
+    Product Manager. Course becomes Published only after PM approval.
+    """
     if request.method == 'POST':
+        title = request.form.get('title', '').strip()
+        description = request.form.get('description', '').strip()
+        content_type = request.form.get('content_type', 'video')
+        video_url = request.form.get('video_url', '').strip()
+        text_content = request.form.get('text_content', '').strip()
+        source_url = request.form.get('source_url', '').strip()
+        llm_flag = request.form.get('llm_generated') == '1'
+
+        if not title or not description:
+            flash('Title and description are required.', 'error')
+            return render_template('admin/course_form.html', course=None)
+        if content_type in ('video', 'mixed') and not video_url and not source_url:
+            flash('Please provide a video URL or source URL for video/mixed content.', 'error')
+            return render_template('admin/course_form.html', course=None)
+
         course = Course(
-            title=request.form.get('title', '').strip(),
-            description=request.form.get('description', '').strip(),
-            video_url=request.form.get('video_url', '').strip(),
+            title=title,
+            description=description,
+            content_type=content_type,
+            video_url=video_url,
+            text_content=text_content,
+            source_url=source_url,
             thumbnail_url=request.form.get('thumbnail_url', '').strip(),
             credits=request.form.get('credits', 10, type=int),
             duration_minutes=request.form.get('duration_minutes', 0, type=int),
             category=request.form.get('category', 'General').strip(),
             difficulty=request.form.get('difficulty', 'beginner'),
-            is_published=request.form.get('is_published') == 'on',
+            status='pending_approval',
+            is_published=False,
+            llm_generated=llm_flag,
+            llm_prompt_used=request.form.get('llm_prompt_used', ''),
             created_by=current_user.id
         )
         db.session.add(course)
+        db.session.flush()  # get course.id
+
+        # Submit for Product Manager approval
+        ar = ApprovalRequest(
+            request_type='course_creation',
+            requester_id=current_user.id,
+            reference_id=course.id,
+            reference_type='course',
+            title=f'Course Draft: {course.title}',
+            description=f'New course submitted for review. Content type: {content_type}. '
+                        f'Category: {course.category}. Difficulty: {course.difficulty}.',
+        )
+        db.session.add(ar)
         db.session.commit()
-        flash('Course created successfully.', 'success')
+
+        # Notify all product owners
+        for pm in User.query.filter(User.role.in_(['product_owner', 'admin', 'super_admin'])).all():
+            if pm.id != current_user.id:
+                create_notification(
+                    pm.id,
+                    f'Course Approval Required: {course.title}',
+                    f'{current_user.full_name} submitted a new course draft for approval.',
+                    notification_type='info',
+                    link=url_for('admin.approval_requests')
+                )
+
+        log_activity(current_user.id, 'create_course',
+                     f'Draft submitted: {course.title} (UID:{course.course_uid})')
+        flash(f'Course "{course.title}" submitted for approval (UID: {course.course_uid}).', 'success')
         return redirect(url_for('admin.courses'))
+
     return render_template('admin/course_form.html', course=None)
 
 
 @admin_bp.route('/courses/<int:course_id>/edit', methods=['GET', 'POST'])
 @admin_required
 def edit_course(course_id):
+    """Only admin/super_admin can edit courses."""
     course = Course.query.get_or_404(course_id)
     if request.method == 'POST':
         course.title = request.form.get('title', '').strip()
         course.description = request.form.get('description', '').strip()
+        course.content_type = request.form.get('content_type', course.content_type)
         course.video_url = request.form.get('video_url', '').strip()
+        course.text_content = request.form.get('text_content', '').strip()
+        course.source_url = request.form.get('source_url', '').strip()
         course.thumbnail_url = request.form.get('thumbnail_url', '').strip()
         course.credits = request.form.get('credits', 10, type=int)
         course.duration_minutes = request.form.get('duration_minutes', 0, type=int)
         course.category = request.form.get('category', 'General').strip()
         course.difficulty = request.form.get('difficulty', 'beginner')
-        course.is_published = request.form.get('is_published') == 'on'
         db.session.commit()
+        log_activity(current_user.id, 'edit_course', f'Edited: {course.title}')
         flash('Course updated.', 'success')
         return redirect(url_for('admin.courses'))
     return render_template('admin/course_form.html', course=course)
 
 
+@admin_bp.route('/courses/<int:course_id>/request-delete', methods=['POST'])
+@admin_required
+def request_delete_course(course_id):
+    """
+    Soft-delete workflow:
+    1. Admin submits a delete request → course status becomes delete_requested
+    2. Admin approves in approval panel  → status becomes 'awaiting_super_admin'
+    3. Super Admin gives final approval  → course is permanently deleted
+    """
+    course = Course.query.get_or_404(course_id)
+    if course.status == 'delete_requested':
+        flash('A deletion request already exists for this course.', 'warning')
+        return redirect(url_for('admin.courses'))
+
+    reason = request.form.get('reason', '').strip()
+    course.status = 'delete_requested'
+    course.is_published = False
+
+    ar = ApprovalRequest(
+        request_type='course_deletion',
+        requester_id=current_user.id,
+        reference_id=course.id,
+        reference_type='course',
+        title=f'Delete Course: {course.title}',
+        description=f'Requesting permanent deletion of course "{course.title}" '
+                    f'(UID: {course.course_uid}). Reason: {reason or "Not specified"}',
+        reason=reason,
+    )
+    db.session.add(ar)
+    db.session.commit()
+
+    # Notify super admins
+    for sa in User.query.filter_by(role='super_admin').all():
+        create_notification(
+            sa.id,
+            f'Course Deletion Request: {course.title}',
+            f'{current_user.full_name} requested deletion of "{course.title}".',
+            notification_type='info',
+            link=url_for('admin.approval_requests')
+        )
+
+    log_activity(current_user.id, 'request_delete_course',
+                 f'Deletion requested: {course.title}')
+    flash(f'Deletion request submitted for "{course.title}". Awaiting Admin + Super Admin approval.', 'info')
+    return redirect(url_for('admin.courses'))
+
+
 @admin_bp.route('/courses/<int:course_id>/delete', methods=['POST'])
 @super_admin_required
 def delete_course(course_id):
-    """Delete a course — super_admin only."""
+    """
+    Permanent deletion — super_admin only, and only after a deletion
+    approval request has been approved by BOTH admin and super_admin.
+    """
     course = Course.query.get_or_404(course_id)
-    log_activity(current_user.id, 'delete_course', f'Deleted: {course.title}')
+
+    # Verify a deletion approval exists and is approved
+    ar = ApprovalRequest.query.filter_by(
+        request_type='course_deletion',
+        reference_id=course_id,
+        status='approved'
+    ).first()
+
+    if not ar:
+        flash('Permanent deletion requires an approved deletion request. '
+              'Please go through the approval workflow first.', 'error')
+        return redirect(url_for('admin.courses'))
+
+    log_activity(current_user.id, 'delete_course',
+                 f'Permanently deleted: {course.title} (UID:{course.course_uid})')
     db.session.delete(course)
     db.session.commit()
-    flash('Course deleted.', 'success')
+    flash(f'Course "{course.title}" permanently deleted.', 'success')
     return redirect(url_for('admin.courses'))
+
+
+# ── LLM ENDPOINTS ─────────────────────────────────────────────────────────────
+
+@admin_bp.route('/llm/generate-task', methods=['POST'])
+@admin_required
+def llm_generate_task():
+    """AJAX: Generate structured task data from a use-case description."""
+    data = request.get_json(silent=True) or {}
+    use_case = data.get('use_case', '').strip()
+    intern_name = data.get('intern_name', '')
+    if not use_case:
+        return jsonify({'error': 'use_case is required'}), 400
+    result = generate_task_from_use_case(use_case, intern_name)
+    if 'error' in result:
+        return jsonify(result), 502
+    return jsonify(result)
+
+
+@admin_bp.route('/llm/generate-course', methods=['POST'])
+@admin_required
+def llm_generate_course():
+    """AJAX: Analyze a course URL and return structured course data."""
+    data = request.get_json(silent=True) or {}
+    url = data.get('url', '').strip()
+    if not url:
+        return jsonify({'error': 'url is required'}), 400
+    result = generate_course_from_url(url)
+    if 'error' in result:
+        return jsonify(result), 502
+    return jsonify(result)
+
+
+@admin_bp.route('/llm/suggest-courses', methods=['POST'])
+@admin_required
+def llm_suggest_courses():
+    """AJAX: Suggest existing published courses relevant to a task description."""
+    data = request.get_json(silent=True) or {}
+    description = data.get('description', '').strip()
+    if not description:
+        return jsonify([])
+
+    existing = [
+        {'id': c.id, 'title': c.title,
+         'category': c.category, 'description': c.description[:120]}
+        for c in Course.query.filter_by(status='published').all()
+    ]
+    ids = suggest_courses_for_task(description, existing)
+    matched = Course.query.filter(Course.id.in_(ids)).all() if ids else []
+    return jsonify([
+        {'id': c.id, 'title': c.title,
+         'course_uid': c.course_uid, 'category': c.category}
+        for c in matched
+    ])
+
+
+@admin_bp.route('/llm/check-duplicate', methods=['POST'])
+@admin_required
+def llm_check_duplicate():
+    """AJAX: Check if a proposed course title/description duplicates an existing course."""
+    data = request.get_json(silent=True) or {}
+    title = data.get('title', '').strip()
+    description = data.get('description', '').strip()
+    if not title:
+        return jsonify({'is_duplicate': False, 'similar_course_ids': [], 'reason': ''})
+
+    existing = [
+        {'id': c.id, 'title': c.title, 'description': c.description[:120]}
+        for c in Course.query.filter(Course.status.in_(['draft', 'published', 'pending_approval'])).all()
+    ]
+    result = check_duplicate_course(title, description, existing)
+    return jsonify(result)
 
 
 # ──────────────────────────────────────────
@@ -242,20 +443,45 @@ def delete_course(course_id):
 @admin_required
 def tasks():
     status = request.args.get('status', '')
+    approval = request.args.get('approval', '')
     query = Task.query
     if status:
         query = query.filter_by(status=status)
+    if approval:
+        query = query.filter_by(approval_status=approval)
     all_tasks = query.order_by(Task.created_at.desc()).all()
-    return render_template('admin/tasks.html', tasks=all_tasks, current_status=status)
+    return render_template('admin/tasks.html', tasks=all_tasks,
+                           current_status=status, current_approval=approval)
 
 
 @admin_bp.route('/tasks/new', methods=['GET', 'POST'])
 @admin_required
 def create_task():
+    """
+    Task creation workflow:
+    1. Admin fills form (optionally using LLM to auto-generate from a use case).
+    2. Task is saved with approval_status='awaiting_approval'.
+    3. An ApprovalRequest is created for Manager / Product Manager.
+    4. Task becomes active (visible to intern) only once approved.
+    """
     interns = User.query.filter_by(role='intern', is_active=True).all()
+    published_courses = Course.query.filter_by(status='published').order_by(Course.title).all()
+
     if request.method == 'POST':
         intern_id = request.form.get('intern_id', type=int)
+        title = request.form.get('title', '').strip()
+        description = request.form.get('description', '').strip()
+        priority = request.form.get('priority', 'normal')
+        credits_val = request.form.get('credits', 10, type=int)
+        course_id = request.form.get('course_id', type=int) or None
+        llm_flag = request.form.get('llm_generated') == '1'
         due_date_str = request.form.get('due_date', '')
+
+        if not title or not description or not intern_id:
+            flash('Title, description and intern are required.', 'error')
+            return render_template('admin/task_form.html', task=None,
+                                   interns=interns, courses=published_courses)
+
         due_date = None
         if due_date_str:
             try:
@@ -263,29 +489,64 @@ def create_task():
             except ValueError:
                 pass
 
+        # Create task in awaiting_approval state — NOT yet visible to intern
         task = Task(
-            title=request.form.get('title', '').strip(),
-            description=request.form.get('description', '').strip(),
+            title=title,
+            description=description,
             intern_id=intern_id,
             assigned_by=current_user.id,
-            credits=request.form.get('credits', 10, type=int),
-            priority=request.form.get('priority', 'normal'),
-            due_date=due_date
+            credits=credits_val,
+            priority=priority,
+            due_date=due_date,
+            course_id=course_id,
+            llm_generated=llm_flag,
+            approval_status='awaiting_approval',
+            status='pending',
         )
         db.session.add(task)
+        db.session.flush()
+
+        # Create approval request for Manager / Product Owner
+        intern = db.session.get(User, intern_id)
+        ar = ApprovalRequest(
+            request_type='task_creation',
+            requester_id=current_user.id,
+            target_user_id=intern_id,
+            reference_id=task.id,
+            reference_type='task',
+            title=f'Task Approval: {task.title}',
+            description=(
+                f'New task for {intern.full_name if intern else intern_id}. '
+                f'Priority: {priority}. Credits: {credits_val}. '
+                f'{"[LLM Generated] " if llm_flag else ""}'
+                f'{description[:200]}'
+            ),
+        )
+        db.session.add(ar)
         db.session.commit()
 
-        create_notification(
-            intern_id,
-            f'New Task: {task.title}',
-            f'You have been assigned a new {task.priority} priority task.',
-            notification_type='task_assigned',
-            link=url_for('tasks.view', task_id=task.id)
-        )
+        # Notify managers and product owners
+        reviewers = User.query.filter(
+            User.role.in_(['manager', 'product_owner', 'admin', 'super_admin']),
+            User.is_active == True
+        ).all()
+        for reviewer in reviewers:
+            if reviewer.id != current_user.id:
+                create_notification(
+                    reviewer.id,
+                    f'Task Approval Required: {task.title}',
+                    f'{current_user.full_name} created a task for {intern.full_name if intern else "an intern"}. Approval needed.',
+                    notification_type='info',
+                    link=url_for('admin.approval_requests')
+                )
 
-        flash('Task created and assigned.', 'success')
+        log_activity(current_user.id, 'create_task',
+                     f'Task submitted for approval: {task.title}')
+        flash(f'Task "{task.title}" submitted for Manager/PM approval. It will be activated once approved.', 'success')
         return redirect(url_for('admin.tasks'))
-    return render_template('admin/task_form.html', task=None, interns=interns)
+
+    return render_template('admin/task_form.html', task=None,
+                           interns=interns, courses=published_courses)
 
 
 # ──────────────────────────────────────────
@@ -1081,6 +1342,14 @@ def approval_requests():
 @admin_bp.route('/approvals/<int:req_id>/decide', methods=['POST'])
 @admin_required
 def decide_approval(req_id):
+    """
+    Unified approval decision handler supporting:
+      - task_creation   → activates Task on approval
+      - course_creation → publishes Course on approval
+      - course_deletion → soft-delete pipeline (admin then super_admin)
+      - promotion       → upgrades user role
+      - all others      → generic notify
+    """
     ar     = ApprovalRequest.query.get_or_404(req_id)
     action = request.form.get('action')
     reason = request.form.get('reason', '').strip()
@@ -1091,24 +1360,132 @@ def decide_approval(req_id):
 
     if action == 'approve':
         ar.status = 'approved'
-        # Handle manager→product_owner promotion approved by super admin
-        if ar.request_type == 'promotion':
+
+        # ── Task creation approval ─────────────────────────────────────────
+        if ar.request_type == 'task_creation':
+            task = db.session.get(Task, ar.reference_id)
+            if task:
+                task.approval_status = 'approved'
+                # Notify the intern their task is now active
+                create_notification(
+                    task.intern_id,
+                    f'New Task Assigned: {task.title}',
+                    f'You have a new {task.priority} priority task ready to start.',
+                    notification_type='task_assigned',
+                    link=url_for('tasks.view', task_id=task.id)
+                )
+            create_notification(
+                ar.requester_id, f'Task Creation Approved',
+                f'Your task "{ar.title}" has been approved and is now active.',
+                notification_type='info', link=url_for('admin.tasks')
+            )
+
+        # ── Course creation approval ───────────────────────────────────────
+        elif ar.request_type == 'course_creation':
+            course = db.session.get(Course, ar.reference_id)
+            if course:
+                course.status = 'published'
+                course.is_published = True
+                log_activity(current_user.id, 'approve_course',
+                             f'Published: {course.title}')
+            create_notification(
+                ar.requester_id, f'Course Published: {ar.title}',
+                f'Your course draft has been approved and is now published.',
+                notification_type='info', link=url_for('admin.courses')
+            )
+
+        # ── Course deletion approval ───────────────────────────────────────
+        elif ar.request_type == 'course_deletion':
+            course = db.session.get(Course, ar.reference_id)
+            if course:
+                if current_user.is_super_admin():
+                    # Super admin gives final approval → permanent delete
+                    log_activity(current_user.id, 'delete_course',
+                                 f'Permanently deleted after dual approval: {course.title}')
+                    db.session.delete(course)
+                    flash(f'Course permanently deleted after dual approval.', 'success')
+                    db.session.commit()
+                    return redirect(url_for('admin.courses'))
+                else:
+                    # Admin approved → escalate to super_admin
+                    course.status = 'awaiting_super_admin_delete'
+                    # Create a new escalated approval for super_admin
+                    escalated = ApprovalRequest(
+                        request_type='course_deletion',
+                        requester_id=current_user.id,
+                        reference_id=course.id,
+                        reference_type='course',
+                        title=f'[Super Admin Required] Delete: {course.title}',
+                        description=f'Admin approved deletion. Super Admin final sign-off required.',
+                        reason=reason,
+                    )
+                    db.session.add(escalated)
+                    for sa in User.query.filter_by(role='super_admin').all():
+                        create_notification(
+                            sa.id,
+                            f'Final Deletion Approval Needed: {course.title}',
+                            f'Admin approved course deletion. Your sign-off is required.',
+                            notification_type='info',
+                            link=url_for('admin.approval_requests')
+                        )
+                    flash(f'Admin approval recorded. Escalated to Super Admin for final deletion.', 'info')
+            create_notification(
+                ar.requester_id, 'Course Deletion — Admin Approved',
+                'Course deletion approved by Admin. Awaiting Super Admin.',
+                notification_type='info', link=url_for('admin.courses')
+            )
+
+        # ── Role promotion approval ────────────────────────────────────────
+        elif ar.request_type == 'promotion':
             data = ar.data
             user = db.session.get(User, ar.target_user_id)
             if user:
                 user.role = data.get('new_role', user.role)
-                create_notification(user.id, 'Role Promoted!',
-                                    f'Congratulations! You are now a {user.role_label()}.',
-                                    notification_type='credit_awarded', link='/')
-        create_notification(ar.requester_id, f'{ar.type_label} Approved',
-                            f'Your request has been approved by admin.',
-                            notification_type='info', link='/')
+                create_notification(
+                    user.id, 'Role Promoted!',
+                    f'Congratulations! You are now a {user.role_label()}.',
+                    notification_type='credit_awarded', link='/'
+                )
+            create_notification(
+                ar.requester_id, f'{ar.type_label} Approved',
+                'Promotion approved by admin.',
+                notification_type='info', link='/'
+            )
+
+        # ── Generic approvals ─────────────────────────────────────────────
+        else:
+            create_notification(
+                ar.requester_id, f'{ar.type_label} Approved',
+                f'Your request has been approved.',
+                notification_type='info', link='/'
+            )
+
         flash(f'{ar.type_label} approved.', 'success')
+
     elif action == 'reject':
         ar.status = 'rejected'
-        create_notification(ar.requester_id, f'{ar.type_label} Rejected',
-                            f'Your request was rejected. Reason: {reason[:120]}',
-                            notification_type='info', link='/')
+
+        # Revert task/course status on rejection
+        if ar.request_type == 'task_creation':
+            task = db.session.get(Task, ar.reference_id)
+            if task:
+                task.approval_status = 'rejected'
+
+        elif ar.request_type == 'course_creation':
+            course = db.session.get(Course, ar.reference_id)
+            if course:
+                course.status = 'draft'
+
+        elif ar.request_type == 'course_deletion':
+            course = db.session.get(Course, ar.reference_id)
+            if course and course.status in ('delete_requested', 'awaiting_super_admin_delete'):
+                course.status = 'published' if course.is_published else 'draft'
+
+        create_notification(
+            ar.requester_id, f'{ar.type_label} Rejected',
+            f'Your request was rejected. Reason: {reason[:150]}',
+            notification_type='info', link='/'
+        )
         flash(f'{ar.type_label} rejected.', 'warning')
 
     db.session.commit()
