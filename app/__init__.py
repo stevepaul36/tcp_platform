@@ -9,7 +9,6 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_caching import Cache
 from flask_bcrypt import Bcrypt
-#00
 
 from .models import db, User, bcrypt as model_bcrypt
 from .config import config_map
