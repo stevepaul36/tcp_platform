@@ -1,11 +1,16 @@
 """
-LLM Service — Anthropic Claude integration for TCP Platform automation.
+LLM Service — OpenRouter API integration for TCP Platform automation.
+
+Model: Google: Gemma 3 27B (free) via OpenRouter
+  - 131K context window
+  - $0 cost (free tier)
+  - Best reasoning among all free OpenRouter models
 
 Provides:
   - Task generation from a use-case description
   - Course generation / structured extraction from an external URL
   - Course suggestion (dedup) for a given task description
-  - Error-safe wrappers that always return dicts so callers never crash
+  - Duplicate course detection
 """
 
 from __future__ import annotations
@@ -13,43 +18,78 @@ from __future__ import annotations
 import json
 import logging
 import re
+import urllib.request
+import urllib.error
 from typing import Any
 
 logger = logging.getLogger('tcp.llm')
 
-# ── Internal helper ────────────────────────────────────────────────────────────
+# ── Model config ───────────────────────────────────────────────────────────────
+OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
+OPENROUTER_MODEL   = "google/gemma-3-27b-it:free"   # Best free model on OpenRouter
 
-def _client():
-    """Lazy-import Anthropic and return a configured client."""
-    try:
-        import anthropic
-        from flask import current_app
-        api_key = current_app.config.get('ANTHROPIC_API_KEY', '')
-        if not api_key:
-            raise ValueError("ANTHROPIC_API_KEY is not configured.")
-        return anthropic.Anthropic(api_key=api_key)
-    except ImportError as exc:
-        raise RuntimeError("anthropic package not installed. Run: pip install anthropic") from exc
+
+# ── Internal helpers ───────────────────────────────────────────────────────────
+
+def _get_api_key() -> str:
+    from flask import current_app
+    key = current_app.config.get('OPENROUTER_API_KEY', '')
+    if not key:
+        raise ValueError(
+            "OPENROUTER_API_KEY is not configured. "
+            "Set it in Render Environment Variables or your .env file."
+        )
+    return key
 
 
 def _parse_json(raw: str) -> Any:
-    """Strip markdown fences and parse JSON."""
+    """Strip markdown fences and parse JSON safely."""
     raw = raw.strip()
-    raw = re.sub(r'^```json\s*', '', raw)
-    raw = re.sub(r'^```\s*', '', raw)
-    raw = re.sub(r'\s*```$', '', raw)
-    return json.loads(raw)
+    raw = re.sub(r'^```json\s*', '', raw, flags=re.MULTILINE)
+    raw = re.sub(r'^```\s*',    '', raw, flags=re.MULTILINE)
+    raw = re.sub(r'\s*```$',    '', raw)
+    return json.loads(raw.strip())
 
 
 def _call(prompt: str, max_tokens: int = 800) -> str:
-    """Send a prompt to Claude and return the text response."""
-    client = _client()
-    msg = client.messages.create(
-        model="claude-sonnet-4-20250514",
-        max_tokens=max_tokens,
-        messages=[{"role": "user", "content": prompt}]
+    """
+    Send a chat message to OpenRouter and return the text response.
+    Uses only stdlib (urllib) — no extra dependencies needed.
+    """
+    api_key = _get_api_key()
+
+    payload = json.dumps({
+        "model": OPENROUTER_MODEL,
+        "max_tokens": max_tokens,
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.3,          # low temp → consistent, structured output
+    }).encode('utf-8')
+
+    req = urllib.request.Request(
+        OPENROUTER_API_URL,
+        data=payload,
+        headers={
+            "Authorization":  f"Bearer {api_key}",
+            "Content-Type":   "application/json",
+            "HTTP-Referer":   "https://tcp-platform.onrender.com",   # OpenRouter requirement
+            "X-Title":        "TCP Internship Platform",             # shown in OR dashboard
+        },
+        method="POST"
     )
-    return msg.content[0].text
+
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode('utf-8', errors='ignore')
+        raise RuntimeError(f"OpenRouter HTTP {exc.code}: {body[:300]}") from exc
+    except urllib.error.URLError as exc:
+        raise RuntimeError(f"OpenRouter connection error: {exc.reason}") from exc
+
+    try:
+        return data['choices'][0]['message']['content']
+    except (KeyError, IndexError) as exc:
+        raise RuntimeError(f"Unexpected OpenRouter response: {data}") from exc
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────
@@ -60,37 +100,33 @@ def generate_task_from_use_case(use_case: str, intern_name: str = '') -> dict:
 
     Returns dict with keys:
         title, description, priority, credits, suggested_course_keywords
-    On any failure returns an error dict with key 'error'.
+    On failure returns {'error': str}.
     """
-    prompt = f"""You are a task manager for a software internship platform called TCP.
-A team member has described a use case. Create a well-defined intern task from it.
-
-Use case: "{use_case}"
-Intern name (if known): {intern_name or 'not specified'}
-
-Return ONLY valid JSON (no markdown, no explanation) with exactly these keys:
-{{
-  "title": "short action-oriented task title (max 80 chars)",
-  "description": "detailed task description with clear deliverables (150-300 chars)",
-  "priority": "normal",
-  "credits": 20,
-  "suggested_course_keywords": ["keyword1", "keyword2"]
-}}
-
-priority must be one of: normal, high, urgent
-credits must be an integer between 10 and 50
-suggested_course_keywords: list of 1-3 strings that describe relevant learning topics"""
-
+    prompt = (
+        "You are a task manager for a software internship platform called TCP.\n"
+        f"A team member described this use case: \"{use_case}\"\n"
+        f"Intern name (if known): {intern_name or 'not specified'}\n\n"
+        "Return ONLY valid JSON — no markdown, no explanation — with exactly these keys:\n"
+        "{\n"
+        '  "title": "short action-oriented task title (max 80 chars)",\n'
+        '  "description": "detailed task with clear deliverables (150-300 chars)",\n'
+        '  "priority": "normal",\n'
+        '  "credits": 20,\n'
+        '  "suggested_course_keywords": ["keyword1", "keyword2"]\n'
+        "}\n"
+        "priority must be one of: normal, high, urgent\n"
+        "credits must be an integer between 10 and 50\n"
+        "suggested_course_keywords: list of 1-3 relevant learning topics"
+    )
     try:
-        raw = _call(prompt, max_tokens=600)
+        raw    = _call(prompt, max_tokens=600)
         result = _parse_json(raw)
-        # Validate required keys
         required = {'title', 'description', 'priority', 'credits', 'suggested_course_keywords'}
-        missing = required - set(result.keys())
+        missing  = required - set(result.keys())
         if missing:
             raise ValueError(f"LLM response missing keys: {missing}")
         result['priority'] = result['priority'] if result['priority'] in ('normal', 'high', 'urgent') else 'normal'
-        result['credits'] = max(10, min(50, int(result.get('credits', 20))))
+        result['credits']  = max(10, min(50, int(result.get('credits', 20))))
         return result
     except Exception as exc:
         logger.exception("generate_task_from_use_case failed: %s", exc)
@@ -99,56 +135,49 @@ suggested_course_keywords: list of 1-3 strings that describe relevant learning t
 
 def generate_course_from_url(url: str) -> dict:
     """
-    Analyze a course URL (e.g. freeCodeCamp, Udemy, YouTube) and return
-    a structured course definition ready to populate the course creation form.
+    Analyze a course URL (freeCodeCamp, Udemy, YouTube, etc.) and return
+    a structured course definition ready to populate the creation form.
 
     Returns dict with keys:
         title, description, category, difficulty, content_type,
         duration_minutes, credits, learning_objectives, modules
-    On any failure returns an error dict with key 'error'.
+    On failure returns {'error': str}.
     """
-    prompt = f"""You are a curriculum designer for a software internship platform called TCP.
-Analyze the following course URL and extract structured course metadata from it.
-
-URL: {url}
-
-Infer content from the URL domain, path, and any keywords you can identify.
-For freeCodeCamp links infer the curriculum track (e.g. JavaScript, Python, APIs).
-For YouTube links infer the topic from the video title keywords in the URL.
-
-Return ONLY valid JSON (no markdown, no explanation) with exactly these keys:
-{{
-  "title": "clear descriptive course title",
-  "description": "2-3 sentence summary of what learners will achieve",
-  "category": "one of: Programming, Web Development, Data Science, DevOps, Design, Soft Skills, General",
-  "difficulty": "one of: beginner, intermediate, advanced",
-  "content_type": "one of: video, text, mixed",
-  "duration_minutes": 60,
-  "credits": 20,
-  "learning_objectives": ["objective 1", "objective 2", "objective 3"],
-  "modules": [
-    {{"title": "Module 1 title", "type": "video", "description": "brief description"}},
-    {{"title": "Module 2 title", "type": "text", "description": "brief description"}}
-  ]
-}}
-
-credits must be an integer between 10 and 50.
-duration_minutes must be a realistic integer estimate.
-learning_objectives: list of 3-5 strings.
-modules: list of 3-8 module objects. type must be: video, text, or exercise."""
-
+    prompt = (
+        "You are a curriculum designer for a software internship platform called TCP.\n"
+        f"Analyze this course URL and extract structured course metadata: {url}\n\n"
+        "Infer content from the URL domain, path, and keywords.\n"
+        "For freeCodeCamp URLs: infer the curriculum track (JavaScript, Python, APIs, etc.).\n"
+        "For YouTube URLs: infer the topic from title keywords in the URL.\n\n"
+        "Return ONLY valid JSON — no markdown, no explanation — with exactly these keys:\n"
+        "{\n"
+        '  "title": "clear descriptive course title",\n'
+        '  "description": "2-3 sentence summary of what learners will achieve",\n'
+        '  "category": "Programming | Web Development | Data Science | DevOps | Design | Soft Skills | General",\n'
+        '  "difficulty": "beginner | intermediate | advanced",\n'
+        '  "content_type": "video | text | mixed",\n'
+        '  "duration_minutes": 60,\n'
+        '  "credits": 20,\n'
+        '  "learning_objectives": ["objective 1", "objective 2", "objective 3"],\n'
+        '  "modules": [\n'
+        '    {"title": "Module 1", "type": "video", "description": "brief desc"},\n'
+        '    {"title": "Module 2", "type": "text",  "description": "brief desc"}\n'
+        '  ]\n'
+        "}\n"
+        "credits: integer 10-50. duration_minutes: realistic integer.\n"
+        "learning_objectives: 3-5 strings. modules: 3-8 items. type: video | text | exercise"
+    )
     try:
-        raw = _call(prompt, max_tokens=1200)
+        raw    = _call(prompt, max_tokens=1200)
         result = _parse_json(raw)
-        # Validate + sanitize
-        result['difficulty'] = result.get('difficulty', 'beginner')
+        result['difficulty']    = result.get('difficulty', 'beginner')
         if result['difficulty'] not in ('beginner', 'intermediate', 'advanced'):
             result['difficulty'] = 'beginner'
-        result['content_type'] = result.get('content_type', 'video')
+        result['content_type']  = result.get('content_type', 'video')
         if result['content_type'] not in ('video', 'text', 'mixed'):
             result['content_type'] = 'mixed'
-        result['credits'] = max(10, min(50, int(result.get('credits', 20))))
-        result['duration_minutes'] = max(1, int(result.get('duration_minutes', 60)))
+        result['credits']          = max(10, min(50, int(result.get('credits', 20))))
+        result['duration_minutes'] = max(1,  int(result.get('duration_minutes', 60)))
         if not isinstance(result.get('learning_objectives'), list):
             result['learning_objectives'] = []
         if not isinstance(result.get('modules'), list):
@@ -161,37 +190,32 @@ modules: list of 3-8 module objects. type must be: video, text, or exercise."""
 
 def suggest_courses_for_task(task_description: str, existing_courses: list[dict]) -> list[int]:
     """
-    Given a task description and a list of existing courses, return IDs of
-    courses that are relevant — enabling dedup and task-to-course mapping.
+    Given a task description and existing published courses, return IDs of
+    relevant courses — enabling task-to-course mapping and dedup.
 
     existing_courses: list of dicts with keys: id, title, category, description
-    Returns: list of course IDs (ints). Empty list if none match or on error.
+    Returns: list of course IDs (ints). Empty list on no match or error.
     """
     if not existing_courses:
         return []
 
     course_lines = "\n".join(
         f"- ID:{c['id']} | {c['title']} | Category:{c.get('category','General')} | {str(c.get('description',''))[:80]}"
-        for c in existing_courses[:50]  # cap at 50 to avoid token overflow
+        for c in existing_courses[:50]
     )
-
-    prompt = f"""You are a course recommender for a software internship platform.
-
-Task description: "{task_description}"
-
-Existing courses:
-{course_lines}
-
-Return ONLY a valid JSON array of integer course IDs that are directly relevant to this task.
-Maximum 3 IDs. Return an empty array [] if no courses match well.
-Example: [12, 47] or []"""
-
+    prompt = (
+        f"Task description: \"{task_description}\"\n\n"
+        f"Existing courses:\n{course_lines}\n\n"
+        "Return ONLY a valid JSON array of integer course IDs that are directly relevant.\n"
+        "Maximum 3 IDs. Return [] if none match.\n"
+        "Example: [12, 47] or []"
+    )
     try:
-        raw = _call(prompt, max_tokens=100)
+        raw    = _call(prompt, max_tokens=100)
         result = _parse_json(raw)
         if not isinstance(result, list):
             return []
-        return [int(x) for x in result if str(x).isdigit() or isinstance(x, int)]
+        return [int(x) for x in result if isinstance(x, (int, str)) and str(x).isdigit()]
     except Exception as exc:
         logger.exception("suggest_courses_for_task failed: %s", exc)
         return []
@@ -199,10 +223,9 @@ Example: [12, 47] or []"""
 
 def check_duplicate_course(title: str, description: str, existing_courses: list[dict]) -> dict:
     """
-    Check if a proposed new course likely duplicates an existing one.
+    Check if a proposed course likely duplicates an existing one.
 
-    Returns dict:
-      { "is_duplicate": bool, "similar_course_ids": [int], "reason": str }
+    Returns: {"is_duplicate": bool, "similar_course_ids": [int], "reason": str}
     """
     if not existing_courses:
         return {"is_duplicate": False, "similar_course_ids": [], "reason": "No existing courses."}
@@ -211,24 +234,19 @@ def check_duplicate_course(title: str, description: str, existing_courses: list[
         f"- ID:{c['id']} | {c['title']} | {str(c.get('description',''))[:60]}"
         for c in existing_courses[:50]
     )
-
-    prompt = f"""Check if this new course is a likely duplicate of any existing course.
-
-New course title: "{title}"
-New course description: "{description}"
-
-Existing courses:
-{course_lines}
-
-Return ONLY valid JSON:
-{{
-  "is_duplicate": false,
-  "similar_course_ids": [],
-  "reason": "brief explanation"
-}}"""
-
+    prompt = (
+        f"New course title: \"{title}\"\n"
+        f"New course description: \"{description}\"\n\n"
+        f"Existing courses:\n{course_lines}\n\n"
+        "Return ONLY valid JSON:\n"
+        "{\n"
+        '  "is_duplicate": false,\n'
+        '  "similar_course_ids": [],\n'
+        '  "reason": "brief explanation"\n'
+        "}"
+    )
     try:
-        raw = _call(prompt, max_tokens=200)
+        raw    = _call(prompt, max_tokens=200)
         result = _parse_json(raw)
         result['is_duplicate'] = bool(result.get('is_duplicate', False))
         if not isinstance(result.get('similar_course_ids'), list):

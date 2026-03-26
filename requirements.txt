@@ -43,4 +43,3 @@ python-dateutil==2.9.0
 humanize==4.11.0
 qrcode==8.0
 razorpay==1.4.2
-anthropic>=0.25.0

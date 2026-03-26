@@ -74,8 +74,8 @@ class Config:
     PRIORITY_QUEUE_DAYS = int(os.getenv('PRIORITY_QUEUE_DAYS', 7))
     PRIORITY_UPGRADE_FEE = float(os.getenv('PRIORITY_UPGRADE_FEE', 10.00))
 
-    # Anthropic LLM
-    ANTHROPIC_API_KEY = os.getenv('ANTHROPIC_API_KEY', '')
+    # OpenRouter LLM (free Gemma 3 27B model)
+    OPENROUTER_API_KEY = os.getenv('OPENROUTER_API_KEY', '')
 
     # Razorpay
     RAZORPAY_KEY_ID     = os.getenv('RAZORPAY_KEY_ID', '')

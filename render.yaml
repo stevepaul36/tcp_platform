@@ -89,3 +89,8 @@ databases:
     databaseName: tcp_platform
     user: tcp_user
     ipAllowList: []  # Internal Render network only
+      # ── OpenRouter LLM (AI task/course generation) ──────────────────────────
+      # Free model: Google Gemma 3 27B — no usage cost.
+      # Get your key: https://openrouter.ai/keys
+      - key: OPENROUTER_API_KEY
+        sync: false   # Paste your sk-or-v1-xxxx key here in Render dashboard
