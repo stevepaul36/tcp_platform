@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block page_title %}Task Groups{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <div>
+        <h1 class="text-2xl font-bold text-gray-900">Task Groups</h1>
+        <p class="text-sm text-gray-500 mt-1">Roadmap tasks — complete every subtask to finish the group</p>
+    </div>
+    <a href="{{ url_for('tasks.index') }}" class="btn-secondary text-sm"><i class="fas fa-list mr-1"></i>Individual Tasks</a>
+</div>
+
+{% if groups %}
+<div class="space-y-4">
+    {% for group in groups %}
+    <a href="{{ url_for('tasks.group_detail', group_id=group.id) }}"
+       class="card p-5 flex items-start gap-5 hover:shadow-md transition block">
+        <!-- Status icon -->
+        <div class="w-14 h-14 rounded-2xl flex items-center justify-center flex-shrink-0
+            {% if group.status == 'completed' %}bg-green-100 text-green-600
+            {% elif group.status == 'in_progress' %}bg-blue-100 text-blue-600
+            {% elif group.is_overdue %}bg-red-100 text-red-600
+            {% else %}bg-gray-100 text-gray-400{% endif %}">
+            {% if group.status == 'completed' %}
+                <i class="fas fa-check-circle text-2xl"></i>
+            {% elif group.is_overdue %}
+                <i class="fas fa-exclamation-triangle text-2xl"></i>
+            {% else %}
+                <i class="fas fa-map text-2xl"></i>
+            {% endif %}
+        </div>
+
+        <div class="flex-1 min-w-0">
+            <div class="flex items-start justify-between gap-3">
+                <h2 class="font-semibold text-gray-800 text-lg">{{ group.title }}</h2>
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <span class="badge badge-{{ group.priority }}">{{ group.priority|title }}</span>
+                    {% if group.status == 'completed' %}
+                        <span class="badge badge-completed"><i class="fas fa-check mr-1"></i>Done</span>
+                    {% elif group.is_overdue %}
+                        <span class="badge badge-overdue">Overdue</span>
+                    {% elif group.status == 'in_progress' %}
+                        <span class="badge badge-in_progress">In Progress</span>
+                    {% else %}
+                        <span class="badge badge-pending">Pending</span>
+                    {% endif %}
+                </div>
+            </div>
+
+            {% if group.description %}
+            <p class="text-sm text-gray-500 mt-1 line-clamp-2">{{ group.description }}</p>
+            {% endif %}
+
+            <div class="flex items-center gap-4 text-xs text-gray-400 mt-2">
+                <span><i class="fas fa-coins mr-1 text-yellow-500"></i>{{ group.credits }} credits</span>
+                <span><i class="fas fa-tasks mr-1"></i>{{ group.completed_subtasks }}/{{ group.total_subtasks }} subtasks</span>
+                {% if group.due_date %}
+                <span class="{% if group.is_overdue %}text-red-500{% endif %}">
+                    <i class="far fa-calendar mr-1"></i>Due {{ group.due_date.strftime('%b %d, %Y') }}
+                </span>
+                {% endif %}
+            </div>
+
+            <div class="mt-3">
+                <div class="progress-bar">
+                    <div class="progress-fill" style="width:{{ group.progress_pct }}%"></div>
+                </div>
+                <p class="text-xs text-gray-400 mt-1">{{ group.progress_pct }}% complete</p>
+            </div>
+        </div>
+        <i class="fas fa-chevron-right text-gray-300 mt-1 flex-shrink-0"></i>
+    </a>
+    {% endfor %}
+</div>
+{% else %}
+<div class="text-center py-20 text-gray-400">
+    <i class="fas fa-map text-5xl mb-4"></i>
+    <p class="text-lg font-medium">No task groups yet</p>
+    <p class="text-sm mt-1">Your admin will assign grouped tasks here.</p>
+</div>
+{% endif %}
+{% endblock %}

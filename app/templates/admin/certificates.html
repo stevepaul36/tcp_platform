@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block page_title %}Certificate Management{% endblock %}
+{% block content %}
+<h3 class="font-semibold mb-4">Pending Certificates ({{ pending|length }})</h3>
+<div class="space-y-3 mb-8">
+{% for cert in pending %}
+<div class="card p-5 flex items-center justify-between">
+    <div><h4 class="font-semibold">{{ cert.user.full_name }}</h4>
+    <p class="text-sm text-gray-500">{{ cert.certificate_number }} · Credits: {{ cert.credits_at_issue }} · Courses: {{ cert.courses_at_issue }} · Tasks: {{ cert.tasks_at_issue }}</p></div>
+    <form method="POST" action="{{ url_for('admin.issue_certificate', cert_id=cert.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn-success text-sm"><i class="fas fa-check mr-1"></i>Issue Certificate</button>
+    </form>
+</div>
+{% else %}<div class="text-center py-8 text-gray-400">No pending certificates.</div>{% endfor %}
+</div>
+<h3 class="font-semibold mb-4">Recently Issued</h3>
+<div class="card overflow-hidden"><table class="w-full text-sm">
+<thead class="bg-gray-50"><tr><th class="text-left p-3 font-medium text-gray-600">Name</th><th class="text-left p-3 font-medium text-gray-600">Certificate #</th><th class="text-center p-3 font-medium text-gray-600">Issued</th></tr></thead>
+<tbody class="divide-y divide-gray-50">
+{% for cert in issued %}<tr><td class="p-3">{{ cert.user.full_name }}</td><td class="p-3 mono text-sm">{{ cert.certificate_number }}</td><td class="p-3 text-center text-gray-400">{{ cert.issued_at.strftime('%b %d, %Y') if cert.issued_at else '—' }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}

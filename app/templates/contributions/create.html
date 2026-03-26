@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block page_title %}New Contribution{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+
+  <!-- Eligibility / payment notice -->
+  {% if eligibility.is_free_second %}
+  <div class="mb-4 p-4 bg-green-50 border border-green-200 rounded-xl flex items-start gap-3">
+    <i class="fas fa-check-circle text-green-500 mt-0.5 flex-shrink-0"></i>
+    <div>
+      <p class="text-sm font-semibold text-green-800">Free Second Contribution</p>
+      <p class="text-sm text-green-700 mt-0.5">{{ eligibility.reason }}</p>
+    </div>
+  </div>
+  {% elif eligibility.requires_pay %}
+  <div class="mb-4 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+    <i class="fas fa-credit-card text-amber-500 mt-0.5 flex-shrink-0"></i>
+    <div>
+      <p class="text-sm font-semibold text-amber-800">
+        Payment Required — ${{ "%.2f"|format(eligibility.pay_amount) }}
+      </p>
+      <p class="text-sm text-amber-700 mt-0.5">{{ eligibility.reason }}</p>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card p-6">
+    <h2 class="font-semibold text-gray-800 mb-4"><i class="fas fa-gift text-purple-500 mr-2"></i>Submit a Contribution</h2>
+    <form method="POST" enctype="multipart/form-data" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Title *</label>
+        <input type="text" name="title" required placeholder="e.g., Blog Post: Intro to React Hooks">
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Description *</label>
+        <textarea name="description" rows="4" required placeholder="Describe your contribution…"></textarea>
+      </div>
+
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Type</label>
+        <select name="type" id="contrib-type" onchange="toggleFields()">
+          <option value="link">Link (URL)</option>
+          <option value="file">File Upload</option>
+        </select>
+      </div>
+
+      <div id="link-field">
+        <label class="block text-sm font-medium text-gray-700 mb-1">URL</label>
+        <input type="url" name="url" placeholder="https://…">
+      </div>
+
+      <div id="file-field" style="display:none">
+        <label class="block text-sm font-medium text-gray-700 mb-1">File</label>
+        <input type="file" name="file" class="text-sm">
+      </div>
+
+      {% if eligibility.requires_pay %}
+      <!-- Payment confirmation box -->
+      <div class="p-4 bg-gray-50 border border-gray-200 rounded-xl" id="payment-box">
+        <div class="flex items-center justify-between mb-3">
+          <p class="text-sm font-semibold text-gray-800">Payment Summary</p>
+          <span class="text-lg font-bold text-green-600">${{ "%.2f"|format(eligibility.pay_amount) }}</span>
+        </div>
+        <p class="text-xs text-gray-500 mb-3">
+          {% if eligibility.pay_type == 'contribution_fee' %}
+            First contribution submission fee for this month.
+          {% else %}
+            Retry fee — your first contribution this month was rejected.
+          {% endif %}
+        </p>
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" id="pay-check" onchange="togglePayBtn()" class="rounded">
+          <span class="text-sm text-gray-700">I agree to pay <strong>${{ "%.2f"|format(eligibility.pay_amount) }}</strong> to submit this contribution.</span>
+        </label>
+        <input type="hidden" name="payment_confirmed" id="payment_confirmed" value="0">
+      </div>
+
+      <button type="submit" id="submit-btn" class="btn-primary w-full opacity-50 cursor-not-allowed" disabled>
+        <i class="fas fa-lock mr-1"></i> Pay & Submit Contribution
+      </button>
+      {% else %}
+      <button type="submit" class="btn-primary">
+        <i class="fas fa-paper-plane mr-1"></i> Submit Contribution
+      </button>
+      {% endif %}
+    </form>
+  </div>
+</div>
+
+<script>
+function toggleFields() {
+  var t = document.getElementById('contrib-type').value;
+  document.getElementById('link-field').style.display = t === 'link' ? 'block' : 'none';
+  document.getElementById('file-field').style.display = t === 'file' ? 'block' : 'none';
+}
+function togglePayBtn() {
+  var checked = document.getElementById('pay-check').checked;
+  var btn = document.getElementById('submit-btn');
+  var hidden = document.getElementById('payment_confirmed');
+  if (checked) {
+    btn.disabled = false;
+    btn.classList.remove('opacity-50', 'cursor-not-allowed');
+    hidden.value = '1';
+  } else {
+    btn.disabled = true;
+    btn.classList.add('opacity-50', 'cursor-not-allowed');
+    hidden.value = '0';
+  }
+}
+</script>
+{% endblock %}

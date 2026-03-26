@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block page_title %}Chat with {{ other_user.full_name }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('messages.index') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-block"><i class="fas fa-arrow-left mr-1"></i>Back</a>
+<div class="card">
+    <div class="p-4 border-b border-gray-100 flex items-center gap-3">
+        <div class="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center font-semibold text-blue-600 text-sm">{{ other_user.first_name[0] }}{{ other_user.last_name[0] }}</div>
+        <div><p class="font-medium">{{ other_user.full_name }}</p><p class="text-xs text-gray-400">{{ other_user.email }}</p></div>
+    </div>
+    <div class="p-4 space-y-3 max-h-96 overflow-y-auto" id="messages">
+        {% for msg in messages %}
+        <div class="flex {% if msg.sender_id == current_user.id %}justify-end{% endif %}">
+            <div class="max-w-md px-4 py-2.5 rounded-2xl text-sm {% if msg.sender_id == current_user.id %}bg-blue-500 text-white rounded-br-sm{% else %}bg-gray-100 text-gray-800 rounded-bl-sm{% endif %}">
+                {{ msg.body }}
+                <p class="text-xs mt-1 {% if msg.sender_id == current_user.id %}text-blue-200{% else %}text-gray-400{% endif %}">{{ msg.created_at.strftime('%H:%M') }}</p>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    <div class="p-4 border-t border-gray-100">
+        <form method="POST" class="flex gap-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="subject" value="Direct Message">
+            <input type="text" name="body" required placeholder="Type a message..." class="flex-1" autofocus>
+            <button type="submit" class="btn-primary"><i class="fas fa-paper-plane"></i></button>
+        </form>
+    </div>
+</div>
+<script>document.getElementById('messages').scrollTop=document.getElementById('messages').scrollHeight;</script>
+{% endblock %}

@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+{% block page_title %}{% if task %}Edit Task{% else %}New Task{% endif %}{% endblock %}
+{% block content %}
+<div class="max-w-3xl mx-auto space-y-6">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-2xl font-bold text-gray-900">{% if task %}Edit Task{% else %}Create New Task{% endif %}</h1>
+      {% if not task %}
+      <p class="text-sm text-gray-500 mt-1">Task will be sent for <strong>Manager / Product Manager approval</strong> before becoming active.</p>
+      {% endif %}
+    </div>
+    <a href="{{ url_for('admin.tasks') }}" class="btn-secondary">&larr; Back to Tasks</a>
+  </div>
+
+  <!-- LLM Use-Case Generator -->
+  {% if not task %}
+  <div class="card p-5 border-2 border-indigo-200 bg-indigo-50">
+    <h2 class="font-semibold text-indigo-800 mb-1 flex items-center gap-2">
+      <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+      Auto-Generate Task from Use Case
+    </h2>
+    <p class="text-sm text-indigo-600 mb-3">Describe what you need done — AI will generate a structured task with title, description, priority, and credits.</p>
+    <textarea id="llm_use_case" rows="2" placeholder="e.g. Build a REST API endpoint for user authentication with JWT tokens..." class="w-full text-sm mb-2"></textarea>
+    <div class="flex gap-2 items-center">
+      <button type="button" id="btn_gen_task" class="btn-primary text-sm px-4">
+        <span id="gen_task_text">&#10024; Generate Task</span>
+        <span id="gen_task_spin" class="hidden">&#9203; Thinking&hellip;</span>
+      </button>
+      <button type="button" id="btn_suggest_courses" class="btn-secondary text-sm px-4 hidden">
+        &#128270; Suggest Courses
+      </button>
+    </div>
+    <div id="task_gen_error" class="hidden mt-2 text-sm text-red-600"></div>
+    <div id="task_gen_success" class="hidden mt-2 text-sm text-green-700">&#10003; Task details filled from AI. Review and submit.</div>
+    <div id="suggested_keywords" class="hidden mt-2 text-xs text-indigo-600"></div>
+  </div>
+  {% endif %}
+
+  <!-- Course Suggestions Panel (shown after LLM or on demand) -->
+  <div id="course_suggestions_panel" class="hidden card p-4 border border-green-200 bg-green-50">
+    <h3 class="font-semibold text-green-800 text-sm mb-2">Relevant Existing Courses</h3>
+    <p class="text-xs text-green-600 mb-2">Map this task to an existing course to avoid duplicate content creation.</p>
+    <div id="course_suggestions_list" class="space-y-1"></div>
+    <p class="text-xs text-gray-400 mt-2">Select a course below in the form to link this task.</p>
+  </div>
+
+  <!-- Main Form -->
+  <div class="card p-6">
+    <form method="POST" class="space-y-5" id="task_form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="llm_generated" id="form_llm_generated" value="0">
+
+      <!-- Title -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Title <span class="text-red-500">*</span></label>
+        <input type="text" name="title" id="field_title" required maxlength="255" class="w-full"
+               value="{{ task.title if task else '' }}" placeholder="Clear, action-oriented task title">
+      </div>
+
+      <!-- Description -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Description <span class="text-red-500">*</span></label>
+        <textarea name="description" id="field_description" rows="5" required class="w-full"
+                  placeholder="Detailed description with clear deliverables, acceptance criteria...">{{ task.description if task else '' }}</textarea>
+      </div>
+
+      <!-- Assign To -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Assign To <span class="text-red-500">*</span></label>
+        <select name="intern_id" id="field_intern" required class="w-full">
+          <option value="">Select intern&hellip;</option>
+          {% for i in interns %}
+          <option value="{{ i.id }}" {% if task and task.intern_id == i.id %}selected{% endif %}>
+            {{ i.full_name }} ({{ i.email }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Priority / Credits / Due Date -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+          <select name="priority" id="field_priority" class="w-full">
+            <option value="normal" {% if not task or task.priority == 'normal' %}selected{% endif %}>Normal</option>
+            <option value="high" {% if task and task.priority == 'high' %}selected{% endif %}>High</option>
+            <option value="urgent" {% if task and task.priority == 'urgent' %}selected{% endif %}>Urgent</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Credits</label>
+          <input type="number" name="credits" id="field_credits" min="1" max="200" class="w-full"
+                 value="{{ task.credits if task else 10 }}">
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+          <input type="datetime-local" name="due_date" class="w-full"
+                 value="{{ task.due_date.strftime('%Y-%m-%dT%H:%M') if task and task.due_date else '' }}">
+        </div>
+      </div>
+
+      <!-- Course Mapping -->
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Link to Existing Course <span class="text-gray-400 font-normal">(optional)</span></label>
+        <select name="course_id" id="field_course" class="w-full">
+          <option value="">None — no course mapping</option>
+          {% for c in courses %}
+          <option value="{{ c.id }}" {% if task and task.course_id == c.id %}selected{% endif %}>
+            [{{ c.course_uid or 'CRS-?' }}] {{ c.title }} ({{ c.category }})
+          </option>
+          {% endfor %}
+        </select>
+        <p class="text-xs text-gray-400 mt-1">Mapping avoids duplicate course creation and helps track learning coverage.</p>
+      </div>
+
+      <!-- Approval Notice -->
+      {% if not task %}
+      <div class="bg-amber-50 border border-amber-200 rounded p-3 text-sm text-amber-800">
+        <strong>&#128274; Approval Required:</strong> This task will be created in <em>Awaiting Approval</em> state. A Manager or Product Manager must approve it before the intern can see or work on it.
+      </div>
+      {% endif %}
+
+      <!-- Submit -->
+      <div class="flex gap-3 pt-2">
+        <button type="submit" class="btn-primary">
+          {% if task %}Save Changes{% else %}Submit for Approval{% endif %}
+        </button>
+        <a href="{{ url_for('admin.tasks') }}" class="btn-secondary">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+// ── LLM Task Generator ─────────────────────────────────────────────────────
+const btnGenTask = document.getElementById('btn_gen_task');
+const btnSuggest = document.getElementById('btn_suggest_courses');
+
+if (btnGenTask) {
+  btnGenTask.addEventListener('click', async () => {
+    const useCase = document.getElementById('llm_use_case').value.trim();
+    const errEl = document.getElementById('task_gen_error');
+    const sucEl = document.getElementById('task_gen_success');
+    const btnText = document.getElementById('gen_task_text');
+    const btnSpin = document.getElementById('gen_task_spin');
+    errEl.classList.add('hidden'); sucEl.classList.add('hidden');
+
+    if (!useCase) { errEl.textContent = 'Please describe a use case first.'; errEl.classList.remove('hidden'); return; }
+
+    const internSel = document.getElementById('field_intern');
+    const internName = internSel.options[internSel.selectedIndex]?.text || '';
+    btnText.classList.add('hidden'); btnSpin.classList.remove('hidden'); btnGenTask.disabled = true;
+
+    try {
+      const resp = await fetch('{{ url_for("admin.llm_generate_task") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+        body: JSON.stringify({ use_case: useCase, intern_name: internName })
+      });
+      if (!resp.ok) throw new Error('Server error ' + resp.status);
+      const data = await resp.json();
+      if (data.error) throw new Error(data.error);
+
+      document.getElementById('field_title').value = data.title || '';
+      document.getElementById('field_description').value = data.description || '';
+      if (data.priority) document.getElementById('field_priority').value = data.priority;
+      if (data.credits) document.getElementById('field_credits').value = data.credits;
+      document.getElementById('form_llm_generated').value = '1';
+
+      if (data.suggested_course_keywords && data.suggested_course_keywords.length) {
+        const kwEl = document.getElementById('suggested_keywords');
+        kwEl.textContent = 'Suggested learning topics: ' + data.suggested_course_keywords.join(', ');
+        kwEl.classList.remove('hidden');
+      }
+
+      btnSuggest.classList.remove('hidden');
+      sucEl.classList.remove('hidden');
+    } catch (err) {
+      errEl.textContent = 'Error: ' + err.message;
+      errEl.classList.remove('hidden');
+    } finally {
+      btnText.classList.remove('hidden'); btnSpin.classList.add('hidden'); btnGenTask.disabled = false;
+    }
+  });
+}
+
+// ── Course Suggestion ──────────────────────────────────────────────────────
+if (btnSuggest) {
+  btnSuggest.addEventListener('click', async () => {
+    const description = document.getElementById('field_description').value.trim();
+    if (!description) { alert('Fill in the task description first.'); return; }
+
+    btnSuggest.disabled = true; btnSuggest.textContent = 'Searching&hellip;';
+
+    try {
+      const resp = await fetch('{{ url_for("admin.llm_suggest_courses") }}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}' },
+        body: JSON.stringify({ description })
+      });
+      const data = await resp.json();
+      const panel = document.getElementById('course_suggestions_panel');
+      const list = document.getElementById('course_suggestions_list');
+
+      if (data.length === 0) {
+        list.innerHTML = '<p class="text-sm text-gray-500">No closely matching courses found. You may want to create a new course.</p>';
+      } else {
+        list.innerHTML = data.map(c =>
+          '<div class="flex items-center gap-3 bg-white rounded p-2 border text-sm">' +
+          '<code class="text-xs text-gray-400">' + c.course_uid + '</code>' +
+          '<span class="font-medium text-gray-800 flex-1">' + c.title + '</span>' +
+          '<span class="text-xs text-gray-400">' + c.category + '</span>' +
+          '<button type="button" onclick="selectCourse(' + c.id + ', &quot;' + c.title + '&quot;)" class="text-xs text-indigo-600 hover:underline">Select</button>' +
+          '</div>'
+        ).join('');
+      }
+      panel.classList.remove('hidden');
+    } catch (err) {
+      alert('Failed to fetch suggestions: ' + err.message);
+    } finally {
+      btnSuggest.disabled = false; btnSuggest.innerHTML = '&#128270; Suggest Courses';
+    }
+  });
+}
+
+function selectCourse(id, title) {
+  const sel = document.getElementById('field_course');
+  for (let i = 0; i < sel.options.length; i++) {
+    if (parseInt(sel.options[i].value) === id) {
+      sel.selectedIndex = i;
+      document.getElementById('course_suggestions_panel').classList.add('hidden');
+      break;
+    }
+  }
+}
+</script>
+{% endblock %}

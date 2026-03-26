@@ -1,0 +1,254 @@
+{% extends "base.html" %}
+{% block page_title %}Dashboard{% endblock %}
+{% block extra_head %}
+<style>
+    .xp-ring { width: 72px; height: 72px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--pct) * 1%), var(--border) 0); display: flex; align-items: center; justify-content: center; }
+    .xp-ring-inner { width: 58px; height: 58px; border-radius: 50%; background: var(--surface-card); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; color: var(--accent); }
+    .rank-badge { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+    .rank-1 { background: linear-gradient(135deg, #fbbf24, #f59e0b); color: #fff; }
+    .rank-2 { background: linear-gradient(135deg, #d1d5db, #9ca3af); color: #fff; }
+    .rank-3 { background: linear-gradient(135deg, #d97706, #b45309); color: #fff; }
+    .rank-default { background: var(--surface); color: var(--text-muted); border: 1px solid var(--border); }
+    .announce-urgent { border-left: 3px solid var(--danger); }
+    .announce-important { border-left: 3px solid var(--warning); }
+    .announce-normal { border-left: 3px solid var(--accent); }
+    .resume-card { background: linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%); }
+    @keyframes pulse-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(59,130,246,0.3); } 50% { box-shadow: 0 0 0 8px rgba(59,130,246,0); } }
+    .pulse-ring { animation: pulse-glow 2s infinite; }
+</style>
+{% endblock %}
+{% block content %}
+
+<!-- ── ANNOUNCEMENTS / NOTICE BOARD ── -->
+{% if announcements %}
+<div class="mb-6 space-y-2">
+    {% for ann in announcements %}
+    <div class="card p-4 announce-{{ ann.priority }} flex items-start gap-3">
+        <div class="mt-0.5 flex-shrink-0">
+            {% if ann.priority == 'urgent' %}
+            <i class="fas fa-exclamation-circle text-red-500"></i>
+            {% elif ann.priority == 'important' %}
+            <i class="fas fa-bullhorn text-yellow-500"></i>
+            {% else %}
+            <i class="fas fa-info-circle text-blue-500"></i>
+            {% endif %}
+        </div>
+        <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2 mb-0.5">
+                <h4 class="text-sm font-semibold text-gray-800">{{ ann.title }}</h4>
+                {% if ann.is_pinned %}<i class="fas fa-thumbtack text-xs text-yellow-500"></i>{% endif %}
+            </div>
+            <p class="text-sm text-gray-600">{{ ann.body[:200] }}{% if ann.body|length > 200 %}...{% endif %}</p>
+            <p class="text-xs text-gray-400 mt-1">{{ ann.created_at.strftime('%b %d, %H:%M') }}{% if ann.author %} · {{ ann.author.full_name }}{% endif %}</p>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+<!-- ── STATS ROW ── -->
+<div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+    <div class="card stat-card p-4 flex items-center gap-4 lg:col-span-1">
+        <div class="xp-ring" style="--pct: {{ (stats.credits / 200 * 100) if stats.credits < 200 else 100 }}">
+            <div class="xp-ring-inner">{{ stats.credits }}</div>
+        </div>
+        <div>
+            <p class="text-xs text-gray-500 font-medium">Total XP</p>
+            <p class="text-lg font-bold text-gray-900">{{ stats.credits }}</p>
+            <p class="text-xs text-gray-400">Rank #{{ user_rank }}</p>
+        </div>
+    </div>
+    <div class="card stat-card p-4">
+        <div class="flex items-center justify-between mb-1">
+            <span class="text-xs text-gray-500 font-medium">Courses</span>
+            <div class="w-8 h-8 rounded-lg bg-green-100 flex items-center justify-center">
+                <i class="fas fa-graduation-cap text-green-500 text-xs"></i>
+            </div>
+        </div>
+        <p class="text-2xl font-bold text-gray-900">{{ stats.courses_completed }}<span class="text-sm text-gray-400 font-normal">/{{ stats.courses_total }}</span></p>
+    </div>
+    <div class="card stat-card p-4">
+        <div class="flex items-center justify-between mb-1">
+            <span class="text-xs text-gray-500 font-medium">Tasks</span>
+            <div class="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center">
+                <i class="fas fa-tasks text-blue-500 text-xs"></i>
+            </div>
+        </div>
+        <p class="text-2xl font-bold text-gray-900">{{ stats.tasks_completed }}<span class="text-sm text-gray-400 font-normal">/{{ stats.tasks_total }}</span></p>
+    </div>
+    <div class="card stat-card p-4">
+        <div class="flex items-center justify-between mb-1">
+            <span class="text-xs text-gray-500 font-medium">Pending</span>
+            <div class="w-8 h-8 rounded-lg bg-orange-100 flex items-center justify-center">
+                <i class="fas fa-clock text-orange-500 text-xs"></i>
+            </div>
+        </div>
+        <p class="text-2xl font-bold text-gray-900">{{ stats.tasks_pending }}</p>
+    </div>
+    <div class="card stat-card p-4">
+        <div class="flex items-center justify-between mb-1">
+            <span class="text-xs text-gray-500 font-medium">Contributions</span>
+            <div class="w-8 h-8 rounded-lg bg-purple-100 flex items-center justify-center">
+                <i class="fas fa-gift text-purple-500 text-xs"></i>
+            </div>
+        </div>
+        <p class="text-2xl font-bold text-gray-900">{{ stats.contributions_count }}</p>
+    </div>
+</div>
+
+<!-- ── RESUME COURSES (in-progress) ── -->
+{% if in_progress_courses %}
+<div class="mb-6">
+    <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3"><i class="fas fa-play-circle mr-1"></i>Continue Learning</h3>
+    <div class="grid md:grid-cols-3 gap-4">
+        {% for prog, course in in_progress_courses %}
+        <a href="{{ url_for('courses.view', course_id=course.id) }}" class="card resume-card p-4 hover:shadow-lg transition group">
+            <div class="flex items-center gap-3 mb-3">
+                <div class="w-10 h-10 rounded-xl bg-blue-500 bg-opacity-10 flex items-center justify-center group-hover:bg-opacity-20 transition">
+                    <i class="fas fa-play text-blue-500 text-sm"></i>
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="font-semibold text-gray-800 text-sm truncate">{{ course.title }}</p>
+                    <p class="text-xs text-gray-400">{{ course.category }}</p>
+                </div>
+            </div>
+            <div class="progress-bar mb-1"><div class="progress-fill" style="width:{{ prog.watch_percentage }}%"></div></div>
+            <div class="flex justify-between text-xs">
+                <span class="text-gray-400">{{ prog.watch_percentage|int }}% complete</span>
+                <span class="text-blue-600 font-medium group-hover:underline">Resume <i class="fas fa-arrow-right text-xs ml-1"></i></span>
+            </div>
+        </a>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="grid lg:grid-cols-3 gap-6">
+    <!-- ── LEFT COLUMN: Tasks + Quick Actions ── -->
+    <div class="lg:col-span-2 space-y-6">
+        <!-- Quick Action Bar -->
+        <div class="card p-4">
+            <div class="flex items-center gap-3 flex-wrap">
+                {% if next_task %}
+                <a href="{{ url_for('tasks.view', task_id=next_task.id) }}" class="btn-primary text-sm pulse-ring">
+                    <i class="fas fa-bolt mr-1"></i> Next Task: {{ next_task.title[:25] }}{% if next_task.title|length > 25 %}...{% endif %}
+                </a>
+                {% endif %}
+                <a href="{{ url_for('courses.index') }}" class="btn-secondary text-sm"><i class="fas fa-play-circle mr-1"></i> Courses</a>
+                <a href="{{ url_for('contributions.create') }}" class="btn-secondary text-sm"><i class="fas fa-upload mr-1"></i> Contribute</a>
+                <a href="{{ url_for('tickets.create') }}" class="btn-secondary text-sm"><i class="fas fa-headset mr-1"></i> Support</a>
+                {% if not stats.has_certificate %}
+                <a href="{{ url_for('certificates.request_cert') }}" class="btn-secondary text-sm"><i class="fas fa-award mr-1"></i> Certificate</a>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Recent Tasks -->
+        <div class="card">
+            <div class="flex items-center justify-between p-5 border-b border-gray-100">
+                <h3 class="font-semibold text-gray-800">Recent Tasks</h3>
+                <a href="{{ url_for('tasks.index') }}" class="text-sm text-blue-600 hover:underline">View all</a>
+            </div>
+            <div class="divide-y divide-gray-50">
+                {% for task in recent_tasks %}
+                <a href="{{ url_for('tasks.view', task_id=task.id) }}" class="flex items-center gap-4 p-4 hover:bg-gray-50 transition">
+                    <div class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0
+                        {% if task.status == 'completed' %}bg-green-100 text-green-600
+                        {% elif task.priority == 'urgent' %}bg-red-100 text-red-600
+                        {% elif task.priority == 'high' %}bg-orange-100 text-orange-600
+                        {% else %}bg-blue-100 text-blue-600{% endif %}">
+                        <i class="fas {% if task.status == 'completed' %}fa-check{% else %}fa-clipboard-list{% endif %}"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="font-medium text-gray-800 truncate">{{ task.title }}</p>
+                        <p class="text-xs text-gray-400">{{ task.credits }} XP · {% if task.due_date %}Due {{ task.due_date.strftime('%b %d') }}{% else %}No deadline{% endif %}</p>
+                    </div>
+                    <span class="badge badge-{{ task.status }}">{{ task.status|replace('_',' ')|title }}</span>
+                </a>
+                {% else %}
+                <div class="p-8 text-center text-gray-400">
+                    <i class="fas fa-clipboard text-3xl mb-2"></i>
+                    <p>No tasks assigned yet.</p>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- ── RIGHT COLUMN: Leaderboard + Notifications ── -->
+    <div class="space-y-6">
+        <!-- Leaderboard Widget -->
+        <div class="card">
+            <div class="flex items-center justify-between p-4 border-b border-gray-100">
+                <h3 class="font-semibold text-gray-800"><i class="fas fa-trophy text-yellow-500 mr-2"></i>Leaderboard</h3>
+                <a href="{{ url_for('dashboard.leaderboard') }}" class="text-xs text-blue-600 hover:underline">Full list</a>
+            </div>
+            <div class="divide-y divide-gray-50">
+                {% for user in leaderboard[:5] %}
+                <div class="flex items-center gap-3 px-4 py-2.5 {% if user.id == current_user.id %}bg-blue-50 bg-opacity-50{% endif %}">
+                    <div class="rank-badge {% if loop.index == 1 %}rank-1{% elif loop.index == 2 %}rank-2{% elif loop.index == 3 %}rank-3{% else %}rank-default{% endif %}">
+                        {{ loop.index }}
+                    </div>
+                    <div class="w-7 h-7 rounded-full bg-gray-200 flex items-center justify-center text-xs font-bold text-gray-600">
+                        {{ user.first_name[0] }}{{ user.last_name[0] }}
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <p class="text-sm font-medium text-gray-800 truncate">{{ user.full_name }}{% if user.id == current_user.id %} <span class="text-xs text-blue-500">(You)</span>{% endif %}</p>
+                    </div>
+                    <span class="text-sm font-bold text-yellow-600">{{ user.credits }}</span>
+                </div>
+                {% endfor %}
+                {% if user_rank > 5 %}
+                <div class="px-4 py-2 text-center">
+                    <p class="text-xs text-gray-400">···</p>
+                    <div class="flex items-center gap-3 justify-center py-1">
+                        <div class="rank-badge rank-default">{{ user_rank }}</div>
+                        <span class="text-sm font-medium text-blue-600">You — {{ current_user.credits }} XP</span>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- Notifications -->
+        <div class="card">
+            <div class="flex items-center justify-between p-4 border-b border-gray-100">
+                <h3 class="font-semibold text-gray-800">Notifications</h3>
+                <a href="{{ url_for('notifications.index') }}" class="text-xs text-blue-600 hover:underline">All</a>
+            </div>
+            <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto">
+                {% for notif in recent_notifications %}
+                <div class="p-3 text-sm {% if not notif.is_read %}bg-blue-50 bg-opacity-50{% endif %}">
+                    <div class="flex items-start gap-2">
+                        <i class="fas
+                            {% if 'credit' in notif.notification_type %}fa-coins text-yellow-500
+                            {% elif 'task' in notif.notification_type %}fa-tasks text-blue-500
+                            {% elif 'certificate' in notif.notification_type %}fa-award text-green-500
+                            {% elif 'message' in notif.notification_type %}fa-envelope text-purple-500
+                            {% else %}fa-bell text-gray-400{% endif %} text-xs mt-1"></i>
+                        <div>
+                            <p class="font-medium text-gray-700">{{ notif.title }}</p>
+                            <p class="text-gray-400 text-xs mt-0.5">{{ notif.created_at.strftime('%b %d, %H:%M') }}</p>
+                        </div>
+                    </div>
+                </div>
+                {% else %}
+                <div class="p-6 text-center text-gray-400 text-sm">No notifications</div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Queue Status -->
+        {% if queue_entry %}
+        <div class="card p-4 border-l-4 border-blue-500">
+            <h3 class="font-semibold text-gray-800 mb-2 text-sm"><i class="fas fa-clock text-blue-500 mr-2"></i>Queue Status</h3>
+            <p class="text-sm text-gray-600">Position: <strong>#{{ queue_entry.position }}</strong></p>
+            <p class="text-sm text-gray-600">Type: <span class="badge badge-{{ queue_entry.queue_type }}">{{ queue_entry.queue_type|title }}</span></p>
+            {% if queue_entry.estimated_date %}
+            <p class="text-xs text-gray-400 mt-1">Est: {{ queue_entry.estimated_date.strftime('%b %d, %Y') }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

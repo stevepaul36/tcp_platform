@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+.eggs/
+venv/
+env/
+.venv/
+
+# Flask
+instance/
+*.db
+*.sqlite3
+
+# Environment
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Uploads & Backups
+uploads/*
+!uploads/.gitkeep
+backups/*
+!backups/.gitkeep
+
+# Docker
+certbot/
+
+# Logs
+*.log
+
+# Node (if using for frontend build)
+node_modules/

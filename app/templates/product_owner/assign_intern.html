@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block page_title %}Assign Interns to Managers{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto space-y-6">
+  <div class="card p-6">
+    <h2 class="font-bold text-gray-900 text-lg mb-4"><i class="fas fa-user-plus text-blue-500 mr-2"></i>Assign Interns to Manager</h2>
+    <form method="POST" class="space-y-4">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Manager *</label>
+        <select name="manager_id" required>
+          <option value="">— Select manager —</option>
+          {% for m in managers %}<option value="{{ m.id }}">{{ m.full_name }} ({{ m.email }})</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-1">Interns (hold Ctrl/Cmd for multiple) *</label>
+        <select name="intern_ids" multiple size="8" style="height:180px;padding:8px">
+          {% for i in interns %}<option value="{{ i.id }}">{{ i.full_name }} — {{ i.email }}</option>{% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="btn-primary w-full py-3">Assign Interns</button>
+    </form>
+  </div>
+  <!-- Current assignments -->
+  {% if assignments %}
+  <div class="card">
+    <div class="p-4 border-b border-gray-100"><h3 class="font-semibold text-gray-800">Current Assignments</h3></div>
+    <div class="divide-y divide-gray-50">
+      {% for a in assignments %}
+      <div class="p-3 flex items-center justify-between gap-3">
+        <div>
+          <p class="text-sm font-medium text-gray-800">{{ a.intern.full_name if a.intern else '?' }}</p>
+          <p class="text-xs text-gray-400">→ {{ a.manager.full_name if a.manager else '?' }}</p>
+        </div>
+        <form method="POST" action="{{ url_for('product_owner.remove_assignment', assign_id=a.id) }}" onsubmit="return confirm('Remove this assignment?')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button type="submit" class="text-xs text-red-500 hover:text-red-700"><i class="fas fa-trash"></i></button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

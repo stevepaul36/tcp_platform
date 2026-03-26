@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block page_title %}Request Admin Access{% endblock %}
+{% block content %}
+<div class="max-w-xl mx-auto">
+    <div class="card p-6">
+        <div class="text-center mb-6">
+            <div class="w-14 h-14 rounded-xl bg-purple-100 flex items-center justify-center mx-auto mb-3">
+                <i class="fas fa-user-shield text-purple-500 text-xl"></i>
+            </div>
+            <h2 class="text-xl font-bold text-gray-900">Request Admin Access</h2>
+            <p class="text-sm text-gray-500 mt-1">Submit a request to become a coordinator/admin on this platform.</p>
+        </div>
+
+        {% if current_user.admin_request_status == 'rejected' %}
+        <div class="p-4 bg-red-50 border border-red-200 rounded-xl mb-5">
+            <p class="text-sm text-red-700"><i class="fas fa-times-circle mr-1"></i>Your previous request was not approved. You may submit a new request.</p>
+        </div>
+        {% endif %}
+
+        <form method="POST" class="space-y-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Your Name</label>
+                <input type="text" value="{{ current_user.full_name }}" disabled class="bg-gray-50 text-gray-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Your Email</label>
+                <input type="text" value="{{ current_user.email }}" disabled class="bg-gray-50 text-gray-500">
+            </div>
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-1">Why do you need admin access? *</label>
+                <textarea name="reason" rows="5" required minlength="20" placeholder="Explain your role, responsibilities, and why you need admin privileges. Minimum 20 characters."></textarea>
+                <p class="text-xs text-gray-400 mt-1">This will be reviewed by a super admin.</p>
+            </div>
+            <button type="submit" class="btn-primary w-full py-3"><i class="fas fa-paper-plane mr-2"></i>Submit Request</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

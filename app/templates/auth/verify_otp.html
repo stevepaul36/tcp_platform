@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}Verify OTP — {{ platform_name }}{% endblock %}
+{% block auth_content %}
+<div class="w-full max-w-md">
+  <div class="text-center mb-8">
+    <div class="w-16 h-16 rounded-2xl bg-blue-500 flex items-center justify-center mx-auto mb-4 shadow-lg">
+      <i class="fas fa-shield-alt text-white text-2xl"></i>
+    </div>
+    <h1 class="text-3xl font-bold text-white">Verify It's You</h1>
+    <p class="text-blue-200 mt-2">Enter the code sent to <strong class="text-white">{{ email }}</strong></p>
+  </div>
+  <div class="bg-white rounded-2xl shadow-2xl p-8">
+    <form method="POST" class="space-y-5" id="otp-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div>
+        <label class="block text-sm font-medium text-gray-700 mb-3 text-center">6-Digit Verification Code</label>
+        <!-- Individual digit boxes -->
+        <div class="flex gap-2 justify-center mb-2" id="otp-boxes">
+          {% for i in range(6) %}
+          <input type="text" maxlength="1" class="otp-digit w-12 h-14 text-center text-2xl font-bold border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:outline-none transition-colors" inputmode="numeric" pattern="[0-9]">
+          {% endfor %}
+        </div>
+        <input type="hidden" name="otp" id="otp-hidden">
+        <p class="text-xs text-center text-gray-400 mt-2">Check your email inbox and spam folder</p>
+      </div>
+
+      <!-- Countdown timer -->
+      <div class="text-center">
+        <p class="text-sm text-gray-500">Code expires in <span id="countdown" class="font-bold text-blue-600">10:00</span></p>
+      </div>
+
+      <button type="submit" class="w-full btn-primary py-3">
+        <i class="fas fa-check mr-2"></i>Verify Code
+      </button>
+    </form>
+
+    <form method="POST" action="{{ url_for('auth.resend_otp') }}" class="mt-4 text-center">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <p class="text-sm text-gray-500">Didn't receive it?
+        <button type="submit" class="text-blue-600 font-medium hover:underline">Resend code</button>
+      </p>
+    </form>
+    <p class="mt-3 text-center">
+      <a href="{{ url_for('auth.login') }}" class="text-xs text-gray-400 hover:underline">← Back to login</a>
+    </p>
+  </div>
+</div>
+<script>
+// OTP digit boxes — auto-advance, paste support
+const digits = document.querySelectorAll('.otp-digit');
+const hidden = document.getElementById('otp-hidden');
+const form   = document.getElementById('otp-form');
+
+digits.forEach((el, i) => {
+  el.addEventListener('input', () => {
+    el.value = el.value.replace(/\D/, '');
+    if (el.value && i < 5) digits[i+1].focus();
+    syncHidden();
+  });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Backspace' && !el.value && i > 0) digits[i-1].focus();
+  });
+  el.addEventListener('paste', e => {
+    const text = (e.clipboardData || window.clipboardData).getData('text').replace(/\D/g,'');
+    if (text.length === 6) {
+      digits.forEach((d, j) => { d.value = text[j] || ''; });
+      digits[5].focus(); syncHidden();
+      e.preventDefault();
+    }
+  });
+});
+
+function syncHidden() {
+  hidden.value = Array.from(digits).map(d => d.value).join('');
+}
+
+form.addEventListener('submit', e => {
+  syncHidden();
+  if (hidden.value.length !== 6) { e.preventDefault(); alert('Please enter all 6 digits.'); }
+});
+
+// Countdown timer
+let secs = 600;
+const cd = document.getElementById('countdown');
+const timer = setInterval(() => {
+  secs--;
+  const m = Math.floor(secs/60), s = secs%60;
+  cd.textContent = `${m}:${s.toString().padStart(2,'0')}`;
+  if (secs <= 0) {
+    clearInterval(timer);
+    cd.textContent = 'Expired';
+    cd.className = 'font-bold text-red-500';
+  }
+}, 1000);
+
+digits[0].focus();
+</script>
+{% endblock %}

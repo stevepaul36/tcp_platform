@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block page_title %}Queue Management{% endblock %}
+{% block content %}
+<div class="grid lg:grid-cols-2 gap-6">
+<div class="card"><div class="p-5 border-b border-gray-100"><h3 class="font-semibold">Priority Queue ({{ priority|length }})</h3></div>
+<div class="divide-y divide-gray-50">{% for e in priority %}
+<div class="p-4 flex justify-between text-sm"><span class="font-medium">{{ e.user.full_name }}</span><span class="text-gray-400">#{{ e.position }}</span></div>
+{% else %}<div class="p-6 text-center text-gray-400 text-sm">Empty</div>{% endfor %}</div></div>
+<div class="card"><div class="p-5 border-b border-gray-100"><h3 class="font-semibold">Standard Queue ({{ standard|length }})</h3></div>
+<div class="divide-y divide-gray-50">{% for e in standard %}
+<div class="p-4 flex justify-between text-sm"><span class="font-medium">{{ e.user.full_name }}</span><span class="text-gray-400">#{{ e.position }}</span></div>
+{% else %}<div class="p-6 text-center text-gray-400 text-sm">Empty</div>{% endfor %}</div></div>
+</div>
+{% endblock %}

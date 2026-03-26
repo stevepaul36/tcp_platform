@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block page_title %}New Support Ticket{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto"><div class="card p-6">
+<form method="POST" class="space-y-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div><label class="block text-sm font-medium text-gray-700 mb-1">Subject *</label>
+    <input type="text" name="subject" required></div>
+    <div><label class="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+    <select name="priority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="urgent">Urgent</option></select></div>
+    <div><label class="block text-sm font-medium text-gray-700 mb-1">Description *</label>
+    <textarea name="description" rows="6" required placeholder="Describe your issue in detail..."></textarea></div>
+    <button type="submit" class="btn-primary">Submit Ticket</button>
+</form></div></div>
+{% endblock %}

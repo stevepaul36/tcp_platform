@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block page_title %}{{ group.title }} — Detail{% endblock %}
+{% block content %}
+<div class="max-w-2xl mx-auto">
+    <a href="{{ url_for('admin.task_groups') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1">
+        <i class="fas fa-arrow-left text-xs"></i> Back
+    </a>
+    <div class="card p-6 mb-6">
+        <div class="flex items-start justify-between">
+            <div>
+                <h1 class="text-xl font-bold text-gray-900">{{ group.title }}</h1>
+                <p class="text-sm text-gray-500 mt-1">Assigned to <strong>{{ group.intern.full_name }}</strong></p>
+                {% if group.description %}<p class="text-gray-600 mt-2">{{ group.description }}</p>{% endif %}
+            </div>
+            <span class="badge badge-{{ group.priority }}">{{ group.priority|title }}</span>
+        </div>
+        <div class="mt-4">
+            <div class="flex justify-between text-sm mb-1">
+                <span class="text-gray-600">Progress</span>
+                <span class="font-bold">{{ group.completed_subtasks }}/{{ group.total_subtasks }} · {{ group.progress_pct }}%</span>
+            </div>
+            <div class="progress-bar"><div class="progress-fill" style="width:{{ group.progress_pct }}%"></div></div>
+        </div>
+    </div>
+
+    <div class="card p-6">
+        <h2 class="font-semibold text-gray-800 mb-4">Subtask Roadmap</h2>
+        <div class="space-y-3">
+            {% for sub in subtasks %}
+            <div class="flex items-center gap-3 p-3 rounded-lg {% if sub.status == 'completed' %}bg-green-50{% else %}bg-gray-50{% endif %}">
+                <div class="w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0
+                    {% if sub.status == 'completed' %}bg-green-500 text-white{% else %}bg-gray-200 text-gray-400{% endif %}">
+                    {% if sub.status == 'completed' %}<i class="fas fa-check text-xs"></i>
+                    {% else %}<span class="text-xs font-bold">{{ loop.index }}</span>{% endif %}
+                </div>
+                <div class="flex-1 min-w-0">
+                    <p class="font-medium text-gray-800 {% if sub.status == 'completed' %}line-through text-gray-400{% endif %}">{{ sub.title }}</p>
+                    {% if sub.completed_at %}
+                    <p class="text-xs text-green-600">Done {{ sub.completed_at.strftime('%b %d, %Y %H:%M') }}</p>
+                    {% endif %}
+                </div>
+                <span class="badge {% if sub.status == 'completed' %}badge-completed{% else %}badge-pending{% endif %} text-xs">
+                    {{ sub.status|title }}
+                </span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}

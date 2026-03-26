@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block page_title %}Sales & Marketing{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-gray-900">Sales & Marketing Dashboard</h1>
+  <p class="text-gray-500 text-sm mt-1">Welcome, {{ current_user.full_name }}</p>
+</div>
+<div class="grid grid-cols-2 gap-4 mb-6">
+  <div class="card p-4 text-center"><p class="text-xs text-gray-500 mb-1">Active Interns</p><p class="text-2xl font-bold text-blue-600">{{ total_interns }}</p></div>
+  <div class="card p-4 text-center"><p class="text-xs text-gray-500 mb-1">Sales Team</p><p class="text-2xl font-bold text-green-600">{{ total_team }}</p></div>
+</div>
+<div class="card p-6 text-center text-gray-400 py-16">
+  <i class="fas fa-chart-line text-4xl mb-4"></i>
+  <p class="font-medium">Sales & Marketing tools coming soon</p>
+  <p class="text-sm mt-1">Campaign management, outreach, and analytics will appear here.</p>
+</div>
+{% endblock %}

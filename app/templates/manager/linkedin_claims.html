@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block page_title %}LinkedIn Credit Claims{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-5">
+  <div>
+    <h1 class="text-xl font-bold text-gray-900">LinkedIn Credit Claims</h1>
+    <p class="text-sm text-gray-500 mt-0.5">Verify intern LinkedIn posts to award +3 XP each</p>
+  </div>
+</div>
+<div class="space-y-4">
+{% for claim in claims %}
+<div class="card p-5">
+  <div class="flex items-start justify-between mb-3 gap-4">
+    <div>
+      <p class="font-semibold text-gray-800">{{ claim.user.full_name }}</p>
+      <a href="{{ claim.post_url }}" target="_blank" class="text-sm text-blue-500 hover:underline break-all">{{ claim.post_url }}</a>
+      {% if claim.notes %}<p class="text-xs text-gray-400 mt-1">{{ claim.notes }}</p>{% endif %}
+      <p class="text-xs text-gray-300 mt-1">Submitted {{ claim.created_at.strftime('%b %d, %Y') }}</p>
+    </div>
+    <span class="badge badge-{{ claim.status }} flex-shrink-0">{{ claim.status|title }}</span>
+  </div>
+  {% if claim.status == 'pending' %}
+  <form method="POST" action="{{ url_for('manager.review_linkedin', claim_id=claim.id) }}" class="flex flex-col gap-2">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="feedback" placeholder="Feedback (optional)…" class="text-sm">
+    <div class="flex gap-2">
+      <button type="submit" name="action" value="approve" class="btn-primary text-sm flex-1"><i class="fas fa-check mr-1"></i>Approve (+3 XP)</button>
+      <button type="submit" name="action" value="reject" class="btn-secondary text-sm flex-1 text-red-600"><i class="fas fa-times mr-1"></i>Reject</button>
+    </div>
+  </form>
+  {% elif claim.feedback %}
+  <p class="text-xs text-gray-500 bg-gray-50 p-2 rounded-lg"><strong>Feedback:</strong> {{ claim.feedback }}</p>
+  {% endif %}
+</div>
+{% else %}
+<div class="card text-center py-16 text-gray-400"><i class="fab fa-linkedin text-4xl mb-3"></i><p>No LinkedIn claims to review.</p></div>
+{% endfor %}
+</div>
+{% endblock %}

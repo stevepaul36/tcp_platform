@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block page_title %}Manager Dashboard{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-2xl font-bold text-gray-900">Manager Dashboard</h1>
+  <p class="text-gray-500 text-sm mt-1">Manage your assigned interns and review their work</p>
+</div>
+
+<!-- Stats row -->
+<div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-6">
+  <div class="card stat-card p-4">
+    <p class="text-xs text-gray-500 font-medium mb-1">My Interns</p>
+    <p class="text-2xl font-bold text-gray-900">{{ total_interns }}</p>
+  </div>
+  <div class="card stat-card p-4">
+    <p class="text-xs text-gray-500 font-medium mb-1">Pending Reviews</p>
+    <p class="text-2xl font-bold text-orange-500">{{ pending_subs }}</p>
+  </div>
+  <div class="card stat-card p-4">
+    <p class="text-xs text-gray-500 font-medium mb-1">Contributions</p>
+    <p class="text-2xl font-bold text-purple-500">{{ pending_contribs }}</p>
+  </div>
+  <div class="card stat-card p-4">
+    <p class="text-xs text-gray-500 font-medium mb-1">Approvals</p>
+    <p class="text-2xl font-bold text-blue-500">{{ pending_approvals }}</p>
+  </div>
+  <div class="card stat-card p-4">
+    <p class="text-xs text-gray-500 font-medium mb-1">LinkedIn Claims</p>
+    <p class="text-2xl font-bold text-green-500">{{ pending_linkedin }}</p>
+  </div>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+  <!-- Pending Submissions -->
+  <div class="card">
+    <div class="flex items-center justify-between p-4 border-b border-gray-100">
+      <h3 class="font-semibold text-gray-800"><i class="fas fa-code-branch text-blue-500 mr-2"></i>Pending Submissions</h3>
+      <a href="{{ url_for('manager.submissions') }}" class="text-xs text-blue-600 hover:underline">View all</a>
+    </div>
+    <div class="divide-y divide-gray-50">
+      {% for sub in recent_subs %}
+      <div class="p-4 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <p class="text-sm font-medium text-gray-800 truncate">{{ sub.task.title if sub.task else 'Task' }}</p>
+          <p class="text-xs text-gray-400">{{ sub.user.full_name }} · {{ sub.created_at.strftime('%b %d') }}</p>
+        </div>
+        <a href="{{ url_for('manager.submissions') }}" class="btn-primary text-xs flex-shrink-0">Review</a>
+      </div>
+      {% else %}
+      <div class="p-8 text-center text-gray-400 text-sm"><i class="fas fa-check-circle text-green-300 text-2xl mb-2"></i><p>All caught up!</p></div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Quick links -->
+  <div class="card p-5 space-y-3">
+    <h3 class="font-semibold text-gray-800 mb-4"><i class="fas fa-bolt text-yellow-500 mr-2"></i>Quick Actions</h3>
+    <a href="{{ url_for('manager.interns') }}" class="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors">
+      <div class="w-9 h-9 rounded-lg bg-blue-100 flex items-center justify-center"><i class="fas fa-users text-blue-500"></i></div>
+      <div><p class="text-sm font-medium">My Interns</p><p class="text-xs text-gray-400">View all assigned interns</p></div>
+      <i class="fas fa-chevron-right text-gray-300 ml-auto"></i>
+    </a>
+    <a href="{{ url_for('manager.assign_task') }}" class="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors">
+      <div class="w-9 h-9 rounded-lg bg-green-100 flex items-center justify-center"><i class="fas fa-plus text-green-500"></i></div>
+      <div><p class="text-sm font-medium">Assign Task</p><p class="text-xs text-gray-400">Create task (needs PO approval)</p></div>
+      <i class="fas fa-chevron-right text-gray-300 ml-auto"></i>
+    </a>
+    <a href="{{ url_for('manager.linkedin_claims') }}" class="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors">
+      <div class="w-9 h-9 rounded-lg bg-indigo-100 flex items-center justify-center"><i class="fab fa-linkedin text-indigo-500"></i></div>
+      <div><p class="text-sm font-medium">LinkedIn Claims</p><p class="text-xs text-gray-400">Verify LinkedIn posts (+3 XP)</p></div>
+      <i class="fas fa-chevron-right text-gray-300 ml-auto"></i>
+    </a>
+    <a href="{{ url_for('manager.request_suspension') }}" class="flex items-center gap-3 p-3 rounded-xl hover:bg-gray-50 transition-colors">
+      <div class="w-9 h-9 rounded-lg bg-red-100 flex items-center justify-center"><i class="fas fa-user-slash text-red-500"></i></div>
+      <div><p class="text-sm font-medium">Suspension Request</p><p class="text-xs text-gray-400">Raise to Product Owner</p></div>
+      <i class="fas fa-chevron-right text-gray-300 ml-auto"></i>
+    </a>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block page_title %}My Interns{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-xl font-bold text-gray-900">My Interns</h1>
+  <form class="flex gap-2">
+    <input type="text" name="q" value="{{ q }}" placeholder="Search name / email…" class="text-sm w-56">
+    <button type="submit" class="btn-secondary text-sm"><i class="fas fa-search"></i></button>
+  </form>
+</div>
+{% if interns %}
+<div class="card divide-y divide-gray-50">
+  {% for intern in interns %}
+  {% set s = summaries[intern.id] %}
+  <a href="{{ url_for('manager.intern_detail', intern_id=intern.id) }}" class="flex items-center gap-4 p-4 hover:bg-gray-50 transition-colors">
+    <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center font-bold text-blue-600 flex-shrink-0">
+      {{ intern.first_name[0] }}{{ intern.last_name[0] }}
+    </div>
+    <div class="flex-1 min-w-0">
+      <p class="font-semibold text-gray-800">{{ intern.full_name }}</p>
+      <p class="text-xs text-gray-400">{{ intern.email }}</p>
+    </div>
+    <div class="text-center flex-shrink-0">
+      <p class="text-sm font-bold text-gray-700">{{ s.tasks_done }}/{{ s.tasks_total }}</p>
+      <p class="text-xs text-gray-400">Tasks</p>
+    </div>
+    <div class="text-center flex-shrink-0">
+      <p class="text-sm font-bold text-yellow-600">{{ intern.credits }}</p>
+      <p class="text-xs text-gray-400">XP</p>
+    </div>
+    {% if s.pending_subs > 0 %}
+    <span class="bg-orange-100 text-orange-700 text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0">{{ s.pending_subs }} pending</span>
+    {% endif %}
+    {% if intern.suspended %}
+    <span class="bg-red-100 text-red-700 text-xs px-2 py-0.5 rounded-full font-medium flex-shrink-0">Suspended</span>
+    {% endif %}
+    <i class="fas fa-chevron-right text-gray-300 flex-shrink-0"></i>
+  </a>
+  {% endfor %}
+</div>
+{% else %}
+<div class="card text-center py-20 text-gray-400">
+  <i class="fas fa-users text-4xl mb-4"></i>
+  <p class="font-medium">No interns assigned yet</p>
+  <p class="text-sm mt-1">Contact your Product Owner to get interns assigned to you.</p>
+</div>
+{% endif %}
+{% endblock %}

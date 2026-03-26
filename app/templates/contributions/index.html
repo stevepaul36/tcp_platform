@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block page_title %}My Contributions{% endblock %}
+{% block content %}
+
+<!-- Monthly Status Banner -->
+{% if not eligibility.allowed %}
+<div class="mb-5 p-4 bg-orange-50 border border-orange-200 rounded-xl flex items-start gap-3">
+  <i class="fas fa-clock text-orange-500 mt-0.5 flex-shrink-0"></i>
+  <div>
+    <p class="text-sm font-semibold text-orange-800">New Contributions Unavailable</p>
+    <p class="text-sm text-orange-700 mt-0.5">{{ eligibility.reason }}</p>
+  </div>
+</div>
+{% elif eligibility.is_free_second %}
+<div class="mb-5 p-4 bg-green-50 border border-green-200 rounded-xl flex items-start gap-3">
+  <i class="fas fa-check-circle text-green-500 mt-0.5 flex-shrink-0"></i>
+  <div>
+    <p class="text-sm font-semibold text-green-800">Free Second Contribution Available!</p>
+    <p class="text-sm text-green-700 mt-0.5">{{ eligibility.reason }}</p>
+  </div>
+</div>
+{% elif eligibility.requires_pay %}
+<div class="mb-5 p-4 bg-amber-50 border border-amber-200 rounded-xl flex items-start gap-3">
+  <i class="fas fa-credit-card text-amber-500 mt-0.5 flex-shrink-0"></i>
+  <div>
+    <p class="text-sm font-semibold text-amber-800">Submission Fee Required — ${{ "%.2f"|format(eligibility.pay_amount) }}</p>
+    <p class="text-sm text-amber-700 mt-0.5">{{ eligibility.reason }}</p>
+  </div>
+</div>
+{% endif %}
+
+<div class="flex items-center justify-between mb-4">
+  <div class="flex gap-2">
+    <a href="{{ url_for('contributions.index') }}" class="{% if not current_status %}btn-primary{% else %}btn-secondary{% endif %} text-sm">All</a>
+    <a href="{{ url_for('contributions.index', status='pending') }}" class="{% if current_status == 'pending' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Pending</a>
+    <a href="{{ url_for('contributions.index', status='approved') }}" class="{% if current_status == 'approved' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Approved</a>
+    <a href="{{ url_for('contributions.index', status='rejected') }}" class="{% if current_status == 'rejected' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Rejected</a>
+  </div>
+  <div class="flex items-center gap-2">
+    <a href="{{ url_for('contributions.payment_history') }}" class="btn-secondary text-sm"><i class="fas fa-receipt mr-1"></i>Payments</a>
+    {% if eligibility.allowed %}
+    <a href="{{ url_for('contributions.create') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>New Contribution</a>
+    {% else %}
+    <button disabled class="btn-primary text-sm opacity-50 cursor-not-allowed"><i class="fas fa-lock mr-1"></i>New Contribution</button>
+    {% endif %}
+  </div>
+</div>
+
+<div class="space-y-3">
+{% for c in contributions %}
+<div class="card p-5">
+  <div class="flex items-start justify-between mb-2">
+    <div class="flex-1 min-w-0">
+      <h4 class="font-semibold text-gray-900">{{ c.title }}</h4>
+      <p class="text-xs text-gray-400 mt-0.5">
+        <i class="fas fa-calendar mr-1"></i>{{ c.created_at.strftime('%b %d, %Y') }}
+        &nbsp;·&nbsp;
+        <i class="fas {% if c.contribution_type == 'link' %}fa-link{% else %}fa-file{% endif %} mr-1"></i>{{ c.contribution_type|title }}
+      </p>
+    </div>
+    <div class="flex items-center gap-2 ml-3 flex-shrink-0">
+      {% if c.credits_awarded %}<span class="text-sm text-yellow-600 font-bold"><i class="fas fa-coins mr-1"></i>+{{ c.credits_awarded }} XP</span>{% endif %}
+      <span class="badge badge-{{ c.status }}">{{ c.status|title }}</span>
+    </div>
+  </div>
+  <p class="text-sm text-gray-600">{{ c.description[:200] }}{% if c.description|length > 200 %}…{% endif %}</p>
+  {% if c.url %}<a href="{{ c.url }}" target="_blank" class="text-xs text-blue-500 hover:underline mt-1 inline-block"><i class="fas fa-external-link-alt mr-1"></i>View link</a>{% endif %}
+  {% if c.feedback %}
+  <div class="mt-3 p-3 bg-gray-50 rounded-lg text-sm border-l-2 {% if c.status == 'approved' %}border-green-400{% else %}border-red-400{% endif %}">
+    <p class="text-xs text-gray-400 mb-1"><i class="fas fa-comment mr-1"></i>Reviewer feedback</p>
+    <p class="text-gray-700">{{ c.feedback }}</p>
+  </div>
+  {% endif %}
+</div>
+{% else %}
+<div class="text-center py-20 text-gray-400">
+  <i class="fas fa-gift text-4xl mb-3"></i>
+  <p class="font-medium">No contributions yet.</p>
+  <p class="text-sm mt-1">Submit your work, articles, or projects to earn extra credits.</p>
+  {% if eligibility.allowed %}
+  <a href="{{ url_for('contributions.create') }}" class="btn-primary text-sm mt-4 inline-block">Submit Your First</a>
+  {% endif %}
+</div>
+{% endfor %}
+</div>
+{% endblock %}

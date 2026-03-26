@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block page_title %}Manager Overview{% endblock %}
+{% block content %}
+<h1 class="text-xl font-bold text-gray-900 mb-5">Manager Overview</h1>
+<div class="card divide-y divide-gray-50">
+{% for ms in manager_stats %}
+<div class="p-4 flex items-center gap-4">
+  <div class="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center font-bold text-blue-600">{{ ms.manager.first_name[0] }}</div>
+  <div class="flex-1">
+    <p class="font-semibold text-gray-800">{{ ms.manager.full_name }}</p>
+    <p class="text-xs text-gray-400">{{ ms.manager.email }}</p>
+  </div>
+  <span class="text-sm font-bold text-blue-600">{{ ms.interns }} intern(s)</span>
+  <span class="text-xs bg-green-100 text-green-700 px-2 py-0.5 rounded-full">Active</span>
+</div>
+{% else %}
+<div class="p-12 text-center text-gray-400"><i class="fas fa-sitemap text-4xl mb-3"></i><p>No managers yet.</p></div>
+{% endfor %}
+</div>
+{% endblock %}

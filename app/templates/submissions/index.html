@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block page_title %}My Submissions{% endblock %}
+{% block content %}
+<div class="flex gap-2 mb-6">
+    <a href="{{ url_for('submissions.index') }}" class="{% if not current_status %}btn-primary{% else %}btn-secondary{% endif %} text-sm">All</a>
+    <a href="{{ url_for('submissions.index', status='pending') }}" class="{% if current_status == 'pending' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Pending</a>
+    <a href="{{ url_for('submissions.index', status='approved') }}" class="{% if current_status == 'approved' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Approved</a>
+    <a href="{{ url_for('submissions.index', status='rejected') }}" class="{% if current_status == 'rejected' %}btn-primary{% else %}btn-secondary{% endif %} text-sm">Rejected</a>
+</div>
+<div class="space-y-3">
+{% for sub in submissions %}
+<div class="card p-5">
+    <div class="flex items-center justify-between mb-2">
+        <h4 class="font-semibold">{{ sub.task.title }}</h4>
+        <span class="badge badge-{{ sub.status }}">{{ sub.status|title }}</span>
+    </div>
+    <a href="{{ sub.github_url }}" target="_blank" class="text-blue-600 text-sm hover:underline mono">{{ sub.github_url }}</a>
+    {% if sub.feedback %}<div class="mt-2 p-3 bg-gray-50 rounded-lg text-sm"><strong>Feedback:</strong> {{ sub.feedback }}</div>{% endif %}
+    <p class="text-xs text-gray-400 mt-2">{{ sub.created_at.strftime('%b %d, %Y %H:%M') }}</p>
+</div>
+{% else %}<div class="text-center py-16 text-gray-400"><i class="fas fa-code-branch text-4xl mb-3"></i><p>No submissions yet.</p></div>{% endfor %}
+</div>
+{% endblock %}

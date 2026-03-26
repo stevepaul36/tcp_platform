@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block page_title %}{{ intern.full_name }}{% endblock %}
+{% block content %}
+<a href="{{ url_for('admin.interns') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-block"><i class="fas fa-arrow-left mr-1"></i>Back</a>
+<div class="grid lg:grid-cols-3 gap-6">
+    <div class="card p-6">
+        <div class="text-center mb-4">
+            <div class="w-20 h-20 rounded-full bg-blue-100 flex items-center justify-center mx-auto mb-3 text-2xl font-bold text-blue-600">{{ intern.first_name[0] }}{{ intern.last_name[0] }}</div>
+            <h2 class="text-xl font-bold">{{ intern.full_name }}</h2>
+            <p class="text-gray-500">{{ intern.email }}</p>
+        </div>
+        <div class="space-y-2 text-sm">
+            <div class="flex justify-between"><span class="text-gray-500">Role</span>
+                <span class="text-xs px-2 py-0.5 rounded-full font-medium
+                  {%- if intern.role == 'super_admin' %} bg-purple-100 text-purple-700
+                  {%- elif intern.role == 'admin' %} bg-blue-100 text-blue-700
+                  {%- elif intern.role == 'product_owner' %} bg-green-100 text-green-700
+                  {%- elif intern.role == 'manager' %} bg-yellow-100 text-yellow-700
+                  {%- elif intern.role == 'sales_marketing' %} bg-pink-100 text-pink-700
+                  {%- else %} bg-gray-100 text-gray-600{%- endif %}">{{ intern.role_label() }}</span>
+            </div>
+            {% if intern.department %}<div class="flex justify-between"><span class="text-gray-500">Dept</span><span>{{ intern.department }}</span></div>{% endif %}
+            {% if intern.phone %}<div class="flex justify-between"><span class="text-gray-500">Phone</span><span>{{ intern.phone }}</span></div>{% endif %}
+            {% if intern.suspended %}<div class="flex justify-between"><span class="text-gray-500">Suspended</span><span class="text-red-500 font-medium">Yes</span></div>{% endif %}
+            <div class="flex justify-between"><span class="text-gray-500">Credits</span><span class="font-semibold text-yellow-600">{{ intern.credits }}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Courses</span><span class="font-semibold">{{ courses_completed }}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Tasks</span><span class="font-semibold">{{ tasks|length }}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">GitHub</span><span>{% if intern.github_url %}<a href="{{ intern.github_url }}" class="text-blue-600" target="_blank">Profile <i class="fas fa-external-link-alt text-xs"></i></a>{% else %}<span class="text-red-400">Not set</span>{% endif %}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">LinkedIn</span><span>{% if intern.linkedin_url %}<a href="{{ intern.linkedin_url }}" class="text-blue-600" target="_blank">Profile</a>{% else %}—{% endif %}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Joined</span><span>{{ intern.created_at.strftime('%b %d, %Y') }}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">Email Verified</span>
+                {% if intern.email_verified %}
+                    <span class="text-green-600 font-medium"><i class="fas fa-check-circle"></i> Yes</span>
+                {% else %}
+                    <span class="text-red-500 font-medium"><i class="fas fa-times-circle"></i> No</span>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if not intern.email_verified %}
+        <hr class="my-4">
+        <form method="POST" action="{{ url_for('admin.verify_email', user_id=intern.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn-primary text-sm w-full"><i class="fas fa-envelope-check mr-1"></i>Verify Email Manually</button>
+        </form>
+        {% endif %}
+
+        {% if current_user.is_super_admin() %}
+        <hr class="my-4">
+        <form method="POST" action="{{ url_for('admin.change_role', user_id=intern.id) }}" class="space-y-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="text-sm font-medium text-gray-700">Change Role</label>
+            <div class="flex gap-2">
+                <select name="role" class="flex-1 text-sm">
+                    <option value="intern"          {% if intern.role == 'intern' %}selected{% endif %}>Intern</option>
+                    <option value="manager"         {% if intern.role == 'manager' %}selected{% endif %}>Manager</option>
+                    <option value="product_owner"   {% if intern.role == 'product_owner' %}selected{% endif %}>Product Owner</option>
+                    <option value="sales_marketing" {% if intern.role == 'sales_marketing' %}selected{% endif %}>Sales & Marketing</option>
+                    <option value="admin"           {% if intern.role == 'admin' %}selected{% endif %}>Admin</option>
+                    <option value="super_admin"     {% if intern.role == 'super_admin' %}selected{% endif %}>Super Admin</option>
+                </select>
+                <button type="submit" class="btn-secondary text-sm">Update</button>
+            </div>
+        </form>
+        {% endif %}
+
+        <hr class="my-4">
+        <form method="POST" action="{{ url_for('admin.adjust_credits', user_id=intern.id) }}" class="space-y-2">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label class="text-sm font-medium text-gray-700">Adjust Credits</label>
+            <div class="flex gap-2">
+                <input type="number" name="amount" placeholder="+/- amount" class="flex-1">
+                <button type="submit" class="btn-primary text-sm">Apply</button>
+            </div>
+            <input type="text" name="reason" placeholder="Reason (optional)">
+        </form>
+    </div>
+    <div class="lg:col-span-2 space-y-6">
+        <div class="card"><div class="p-4 border-b border-gray-100"><h3 class="font-semibold">Tasks ({{ tasks|length }})</h3></div>
+        <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto">
+        {% for t in tasks %}<div class="p-3 flex justify-between text-sm"><span>{{ t.title }}</span><span class="badge badge-{{ t.status }}">{{ t.status|title }}</span></div>{% endfor %}
+        </div></div>
+        <div class="card"><div class="p-4 border-b border-gray-100"><h3 class="font-semibold">Submissions ({{ submissions|length }})</h3></div>
+        <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto">
+        {% for s in submissions %}<div class="p-3 flex justify-between text-sm"><a href="{{ s.github_url }}" target="_blank" class="text-blue-600 truncate">{{ s.github_url }}</a><span class="badge badge-{{ s.status }}">{{ s.status|title }}</span></div>{% endfor %}
+        </div></div>
+    </div>
+</div>
+{% endblock %}

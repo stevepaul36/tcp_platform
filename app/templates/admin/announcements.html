@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block page_title %}Announcements{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+    <h3 class="text-lg font-semibold">Notice Board ({{ announcements|length }})</h3>
+    <a href="{{ url_for('admin.create_announcement') }}" class="btn-primary text-sm"><i class="fas fa-plus mr-1"></i>New Announcement</a>
+</div>
+<div class="space-y-3">
+{% for ann in announcements %}
+<div class="card p-5 {% if not ann.is_published %}opacity-60{% endif %} {% if ann.priority == 'urgent' %}border-l-4 border-red-500{% elif ann.priority == 'important' %}border-l-4 border-yellow-500{% endif %}">
+    <div class="flex items-start justify-between mb-2">
+        <div class="flex items-center gap-2">
+            <h4 class="font-semibold text-gray-800">{{ ann.title }}</h4>
+            {% if ann.is_pinned %}<i class="fas fa-thumbtack text-yellow-500 text-xs"></i>{% endif %}
+            <span class="badge badge-{{ ann.priority }}">{{ ann.priority|title }}</span>
+            {% if not ann.is_published %}<span class="badge badge-danger">Draft</span>{% endif %}
+        </div>
+        <div class="flex gap-2">
+            <a href="{{ url_for('admin.edit_announcement', ann_id=ann.id) }}" class="text-blue-600 hover:underline text-sm">Edit</a>
+            <form method="POST" action="{{ url_for('admin.delete_announcement', ann_id=ann.id) }}" onsubmit="return confirm('Delete this announcement?')">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="text-red-600 hover:underline text-sm">Delete</button>
+            </form>
+        </div>
+    </div>
+    <p class="text-sm text-gray-600 mb-2">{{ ann.body[:300] }}{% if ann.body|length > 300 %}...{% endif %}</p>
+    <div class="flex items-center gap-4 text-xs text-gray-400">
+        <span>{{ ann.created_at.strftime('%b %d, %Y %H:%M') }}</span>
+        {% if ann.author %}<span>by {{ ann.author.full_name }}</span>{% endif %}
+        {% if ann.expires_at %}<span>Expires: {{ ann.expires_at.strftime('%b %d, %Y') }}</span>{% endif %}
+    </div>
+</div>
+{% else %}
+<div class="text-center py-16 text-gray-400">
+    <i class="fas fa-bullhorn text-4xl mb-3"></i>
+    <p>No announcements yet.</p>
+</div>
+{% endfor %}
+</div>
+{% endblock %}

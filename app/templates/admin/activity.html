@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block page_title %}Activity Log{% endblock %}
+{% block content %}
+<div class="card overflow-hidden"><table class="w-full text-sm">
+<thead class="bg-gray-50"><tr><th class="text-left p-3 font-medium text-gray-600">Time</th><th class="text-left p-3 font-medium text-gray-600">User</th><th class="text-left p-3 font-medium text-gray-600">Action</th><th class="text-left p-3 font-medium text-gray-600">Details</th><th class="text-left p-3 font-medium text-gray-600">IP</th></tr></thead>
+<tbody class="divide-y divide-gray-50">
+{% for log in logs %}<tr class="hover:bg-gray-50"><td class="p-3 text-gray-400">{{ log.created_at.strftime('%b %d %H:%M') }}</td><td class="p-3">{% if log.user %}{{ log.user.full_name }}{% else %}System{% endif %}</td><td class="p-3 font-medium">{{ log.action }}</td><td class="p-3 text-gray-500 truncate max-w-xs">{{ log.details }}</td><td class="p-3 mono text-gray-400">{{ log.ip_address }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endblock %}
