@@ -8,7 +8,13 @@
     <div>
       <h1 class="text-2xl font-bold text-gray-900">{% if course %}Edit Course{% else %}Create New Course{% endif %}</h1>
       {% if not course %}
-      <p class="text-sm text-gray-500 mt-1">Course will be saved as <strong>Draft</strong> and sent for Product Manager approval before publishing.</p>
+      <p class="text-sm text-gray-500 mt-1">
+        {% if current_user.is_super_admin() %}
+          <span class="text-green-600 font-semibold">⚡ Super Admin:</span> Course will be <strong>published immediately</strong> — no approval required.
+        {% else %}
+          Course will be saved as <strong>Draft</strong> and sent for Product Manager approval before publishing.
+        {% endif %}
+      </p>
       {% endif %}
       {% if course %}
       <p class="text-xs text-gray-400 mt-1">Course UID: <code class="bg-gray-100 px-1 rounded">{{ course.course_uid }}</code>
@@ -148,8 +154,12 @@
       </div>
 
       {% if not course %}
-      <div class="bg-blue-50 border border-blue-200 rounded p-3 text-sm text-blue-700">
-        <strong>Approval Workflow:</strong> This course will be saved in <em>Draft</em> status and sent to the Product Manager for review. It will be published only after approval.
+      <div class="{% if current_user.is_super_admin() %}bg-green-50 border border-green-200 text-green-700{% else %}bg-blue-50 border border-blue-200 text-blue-700{% endif %} rounded p-3 text-sm">
+        {% if current_user.is_super_admin() %}
+          <strong>⚡ Super Admin — Instant Publish:</strong> This course will be <strong>published immediately</strong>. No approval step needed.
+        {% else %}
+          <strong>Approval Workflow:</strong> This course will be saved in <em>Draft</em> status and sent to the Product Manager for review. It will be published only after approval.
+        {% endif %}
       </div>
       {% endif %}
 

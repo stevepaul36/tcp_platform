@@ -1,98 +1,153 @@
 {% extends "base.html" %}
 {% block page_title %}New Task Group{% endblock %}
 {% block content %}
-<div class="max-w-2xl mx-auto">
-    <a href="{{ url_for('admin.task_groups') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1">
-        <i class="fas fa-arrow-left text-xs"></i> Back to Task Groups
-    </a>
-    <div class="card p-6">
-        <h1 class="text-xl font-bold text-gray-900 mb-5">Create Task Group</h1>
-        <form method="POST">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="space-y-5">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Group Title *</label>
-                    <input type="text" name="title" required placeholder="e.g. Backend API Project">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                    <textarea name="description" rows="3" placeholder="Overall goal of this task group..."></textarea>
-                </div>
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Assign To *</label>
-                        <select name="intern_id" required>
-                            <option value="">Select intern...</option>
-                            {% for intern in interns %}
-                            <option value="{{ intern.id }}">{{ intern.full_name }} ({{ intern.email }})</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Priority</label>
-                        <select name="priority">
-                            <option value="normal">Normal</option>
-                            <option value="high">High</option>
-                            <option value="urgent">Urgent</option>
-                        </select>
-                    </div>
-                </div>
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Total Credits</label>
-                        <input type="number" name="credits" value="20" min="0">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
-                        <input type="datetime-local" name="due_date">
-                    </div>
-                </div>
+<div class="max-w-3xl mx-auto">
+  <a href="{{ url_for('admin.task_groups') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1">
+    <i class="fas fa-arrow-left text-xs"></i> Back to Task Groups
+  </a>
+  <div class="card p-6">
+    <h1 class="text-xl font-bold text-gray-900 mb-1">Create Task Group</h1>
+    <p class="text-sm text-gray-500 mb-5">A task group is a sequenced roadmap of subtasks assigned to one intern.</p>
+    <form method="POST" id="taskGroupForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="space-y-5">
 
-                <!-- Dynamic subtask builder -->
-                <div>
-                    <div class="flex items-center justify-between mb-3">
-                        <label class="block text-sm font-medium text-gray-700">Subtasks (Roadmap Steps) *</label>
-                        <button type="button" onclick="addSubtask()" class="btn-secondary text-xs">
-                            <i class="fas fa-plus mr-1"></i>Add Step
-                        </button>
-                    </div>
-                    <div id="subtask-builder" class="space-y-2">
-                        <!-- Steps added dynamically -->
-                    </div>
-                    <p class="text-xs text-gray-400 mt-2">Add all subtasks the intern must complete, in order.</p>
-                </div>
+        <!-- Title -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Group Title *</label>
+          <input type="text" name="title" required placeholder="e.g. Backend API Project">
+        </div>
 
-                <div class="flex gap-3 pt-2">
-                    <button type="submit" class="btn-primary">
-                        <i class="fas fa-paper-plane mr-1"></i>Create & Assign
-                    </button>
-                    <a href="{{ url_for('admin.task_groups') }}" class="btn-secondary">Cancel</a>
-                </div>
-            </div>
-        </form>
-    </div>
+        <!-- Description -->
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Overall Description</label>
+          <textarea name="description" rows="3" placeholder="Goal of this task group, context, acceptance criteria…"></textarea>
+        </div>
+
+        <!-- Assign + Priority -->
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Assign To *</label>
+            <select name="intern_id" required>
+              <option value="">Select intern…</option>
+              {% for intern in interns %}
+              <option value="{{ intern.id }}">{{ intern.full_name }} ({{ intern.email }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Priority</label>
+            <select name="priority">
+              <option value="normal">Normal</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Credits + Due Date -->
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Total Group Credits</label>
+            <input type="number" name="credits" value="20" min="0">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+            <input type="datetime-local" name="due_date">
+          </div>
+        </div>
+
+        <!-- ── Subtask Builder ───────────────────────────────────── -->
+        <div>
+          <div class="flex items-center justify-between mb-3">
+            <label class="block text-sm font-medium text-gray-700">
+              Subtasks (Roadmap Steps) *
+            </label>
+            <button type="button" onclick="addSubtask()" class="btn-secondary text-xs">
+              <i class="fas fa-plus mr-1"></i>Add Step
+            </button>
+          </div>
+
+          <div id="subtask-builder" class="space-y-3"></div>
+          <p class="text-xs text-gray-400 mt-2">
+            Each step is completed in order. Add descriptions and notes to guide the intern.
+          </p>
+        </div>
+
+        <div class="flex gap-3 pt-2">
+          <button type="submit" class="btn-primary">
+            <i class="fas fa-paper-plane mr-1"></i>Create &amp; Assign
+          </button>
+          <a href="{{ url_for('admin.task_groups') }}" class="btn-secondary">Cancel</a>
+        </div>
+      </div>
+    </form>
+  </div>
 </div>
 {% endblock %}
+
 {% block extra_scripts %}
 <script>
 let counter = 0;
-function addSubtask() {
-    counter++;
-    const div = document.createElement('div');
-    div.className = 'flex items-center gap-2';
-    div.id = 'step-' + counter;
-    div.innerHTML = `
-        <span class="text-xs text-gray-400 w-5 text-right flex-shrink-0">${counter}.</span>
-        <input type="text" name="subtask_titles[]" placeholder="Step title…" class="flex-1" required>
-        <button type="button" onclick="removeStep('step-${counter}')" class="text-red-400 hover:text-red-600 px-2 flex-shrink-0">
-            <i class="fas fa-times"></i>
-        </button>`;
-    document.getElementById('subtask-builder').appendChild(div);
+
+function addSubtask(defaults) {
+  counter++;
+  const n  = counter;
+  const d  = defaults || {};
+  const el = document.createElement('div');
+  el.id = 'step-' + n;
+  el.className = 'border border-gray-200 rounded-lg p-4 bg-gray-50 space-y-3';
+  el.innerHTML = `
+    <div class="flex items-center justify-between">
+      <span class="text-xs font-semibold text-gray-500 uppercase tracking-wide">Step ${n}</span>
+      <button type="button" onclick="removeStep('step-${n}')"
+        class="text-red-400 hover:text-red-600 text-xs flex items-center gap-1">
+        <i class="fas fa-times"></i> Remove
+      </button>
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-gray-600 mb-1">Title *</label>
+      <input type="text" name="subtask_titles[]" required
+        value="${escHtml(d.title || '')}"
+        placeholder="e.g. Design the database schema">
+    </div>
+    <div>
+      <label class="block text-xs font-medium text-gray-600 mb-1">Description / Acceptance Criteria</label>
+      <textarea name="subtask_descs[]" rows="2"
+        placeholder="What exactly must the intern deliver? How is completion verified?">${escHtml(d.description || '')}</textarea>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1">Hints / Notes for Intern</label>
+        <input type="text" name="subtask_notes[]"
+          value="${escHtml(d.notes || '')}"
+          placeholder="Optional hint or resource link">
+      </div>
+      <div>
+        <label class="block text-xs font-medium text-gray-600 mb-1">Credits for this Step</label>
+        <input type="number" name="subtask_credits[]" min="0"
+          value="${d.credits || 0}">
+      </div>
+    </div>`;
+  document.getElementById('subtask-builder').appendChild(el);
 }
+
 function removeStep(id) {
-    document.getElementById(id)?.remove();
+  document.getElementById(id)?.remove();
+  // Re-number visible steps
+  document.querySelectorAll('#subtask-builder > div').forEach((el, i) => {
+    const label = el.querySelector('span');
+    if (label) label.textContent = 'Step ' + (i + 1);
+  });
 }
-// Add first step by default
+
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// Start with one step
 addSubtask();
 </script>
 {% endblock %}

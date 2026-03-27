@@ -1,63 +1,281 @@
 {% extends "base.html" %}
-{% block page_title %}{% if group %}Edit{% else %}New{% endif %} Course Group{% endblock %}
+{% block page_title %}{% if group %}Edit Course Group{% else %}New Course Group{% endif %}{% endblock %}
 {% block content %}
-<div class="max-w-2xl mx-auto">
-    <a href="{{ url_for('admin.course_groups') }}" class="text-sm text-blue-600 hover:underline mb-4 inline-flex items-center gap-1">
-        <i class="fas fa-arrow-left text-xs"></i> Back to Course Groups
-    </a>
-    <div class="card p-6">
-        <h1 class="text-xl font-bold text-gray-900 mb-5">{% if group %}Edit{% else %}Create{% endif %} Course Group</h1>
-        <form method="POST">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div class="space-y-5">
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Group Title *</label>
-                    <input type="text" name="title" required value="{{ group.title if group else '' }}" placeholder="e.g. Python Fundamentals Track">
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
-                    <textarea name="description" rows="3" placeholder="What this group covers...">{{ group.description if group else '' }}</textarea>
-                </div>
-                <div class="grid grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Display Order</label>
-                        <input type="number" name="order" value="{{ group.order if group else 0 }}" min="0">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">Bonus XP on Completion</label>
-                        <input type="number" name="credits" value="{{ group.credits if group else 0 }}" min="0"
-                               placeholder="0" title="Extra XP awarded when ALL modules are done">
-                        <p class="text-xs text-gray-400 mt-1">Awarded once when intern finishes every module in this path.</p>
-                    </div>
-                </div>
-                <div class="flex items-center gap-3">
-                        <input type="checkbox" name="is_published" id="is_published" class="w-4 h-4"
-                               {% if not group or group.is_published %}checked{% endif %}>
-                        <label for="is_published" class="text-sm font-medium text-gray-700">Published (visible to interns)</label>
-                </div>
-                <div>
-                    <label class="block text-sm font-medium text-gray-700 mb-2">
-                        Select Courses <span class="text-gray-400 font-normal">(hold Ctrl/Cmd for multiple)</span>
-                    </label>
-                    <select name="course_ids" multiple size="10" class="h-auto"
-                            style="height:220px; padding:8px;">
-                        {% for course in all_courses %}
-                        <option value="{{ course.id }}"
-                            {% if selected_ids is defined and course.id in selected_ids %}selected{% endif %}>
-                            {{ course.title }} ({{ course.category }}, {{ course.duration_minutes }}min)
-                        </option>
-                        {% endfor %}
-                    </select>
-                    <p class="text-xs text-gray-400 mt-1">The order here is the display order in the group.</p>
-                </div>
-                <div class="flex gap-3 pt-2">
-                    <button type="submit" class="btn-primary">
-                        <i class="fas fa-save mr-1"></i>{% if group %}Save Changes{% else %}Create Group{% endif %}
-                    </button>
-                    <a href="{{ url_for('admin.course_groups') }}" class="btn-secondary">Cancel</a>
-                </div>
-            </div>
-        </form>
+<div class="max-w-4xl mx-auto space-y-6">
+
+  <a href="{{ url_for('admin.course_groups') }}" class="text-sm text-blue-600 hover:underline inline-flex items-center gap-1">
+    <i class="fas fa-arrow-left text-xs"></i> Back to Course Groups
+  </a>
+
+  <div class="card p-6">
+    <h1 class="text-xl font-bold text-gray-900 mb-1">
+      {% if group %}Edit Course Group{% else %}Create Course Group{% endif %}
+    </h1>
+    <p class="text-sm text-gray-500 mb-6">
+      Organise published courses into a learning path. Use sub-groups for large programmes.
+    </p>
+
+    {% if not group %}
+    <!-- ── AI URL Analyser ────────────────────────────────────── -->
+    <div class="bg-gradient-to-r from-indigo-50 to-blue-50 border border-indigo-200 rounded-lg p-5 mb-6">
+      <div class="flex items-center gap-2 mb-2">
+        <i class="fas fa-robot text-indigo-500"></i>
+        <h2 class="font-semibold text-indigo-800">AI Course Builder — Paste URLs</h2>
+        <span class="text-xs bg-indigo-100 text-indigo-600 px-2 py-0.5 rounded-full">Optional</span>
+      </div>
+      <p class="text-xs text-indigo-700 mb-3">
+        Paste 2–8 learning resource links (one per line). The AI scrapes each page, detects text/video/mixed,
+        and auto-structures a complete course group with modules and sub-groups.
+      </p>
+      <textarea id="url_input" rows="4"
+        placeholder="https://docs.python.org/3/tutorial/&#10;https://www.youtube.com/watch?v=...&#10;https://realpython.com/python-basics/"
+        class="w-full text-sm border border-indigo-200 rounded p-2 font-mono resize-none focus:outline-none focus:ring-2 focus:ring-indigo-300 bg-white"></textarea>
+      <div class="flex items-center gap-3 mt-3 flex-wrap">
+        <button type="button" id="analyzeBtn" onclick="analyzeUrls()"
+          class="btn-primary text-sm flex items-center gap-2">
+          <i class="fas fa-search-plus"></i>Analyse &amp; Build Plan
+        </button>
+        <button type="button" id="applyBtn" onclick="applyPlan()" class="btn-secondary text-sm hidden">
+          <i class="fas fa-check mr-1"></i>Apply Plan to Form
+        </button>
+        <span id="analyzeStatus" class="text-xs text-gray-500"></span>
+      </div>
+
+      <!-- AI Plan Preview -->
+      <div id="aiPreview" class="hidden mt-4 border border-indigo-100 rounded-lg bg-white p-4">
+        <h3 class="font-semibold text-gray-800 mb-2 flex items-center gap-2">
+          <i class="fas fa-sitemap text-indigo-400"></i>
+          <span id="previewTitle"></span>
+          <span id="previewCtBadge" class="text-xs px-2 py-0.5 rounded-full bg-gray-100 text-gray-500 ml-2"></span>
+        </h3>
+        <p id="previewDesc" class="text-sm text-gray-600 mb-3"></p>
+        <div id="moduleList" class="space-y-2"></div>
+        <p class="text-xs text-amber-600 bg-amber-50 rounded p-2 mt-3">
+          <i class="fas fa-info-circle mr-1"></i>
+          Click <strong>Apply Plan to Form</strong> to auto-fill the fields. Sub-groups and stub courses are created on save.
+        </p>
+      </div>
     </div>
+    {% endif %}
+
+    <!-- ── Main Form ──────────────────────────────────────────── -->
+    <form method="POST" id="groupForm">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="ai_plan_json" id="aiPlanJson" value="">
+
+      <div class="space-y-5">
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Group Title *</label>
+          <input type="text" name="title" id="fieldTitle" required
+            value="{{ group.title if group else '' }}"
+            placeholder="e.g. Python Foundations">
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-gray-700 mb-1">Description</label>
+          <textarea name="description" id="fieldDescription" rows="3"
+            placeholder="What will learners achieve by completing this group?">{{ group.description if group else '' }}</textarea>
+        </div>
+
+        <div class="grid grid-cols-2 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Content Type</label>
+            <select name="content_type" id="fieldContentType">
+              {% set ct = group.content_type if group and group.content_type else 'mixed' %}
+              <option value="mixed"  {% if ct == 'mixed'  %}selected{% endif %}>📚 Mixed (Text + Video)</option>
+              <option value="text"   {% if ct == 'text'   %}selected{% endif %}>📄 Text / Articles</option>
+              <option value="video"  {% if ct == 'video'  %}selected{% endif %}>📹 Video</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">
+              Parent Group
+              <span class="text-xs text-gray-400 font-normal ml-1">(makes this a sub-group)</span>
+            </label>
+            <select name="parent_id">
+              <option value="">— Top-level (no parent) —</option>
+              {% for pg in all_groups %}
+              <option value="{{ pg.id }}"
+                {% if group and group.parent_id == pg.id %}selected{% endif %}>
+                {{ pg.title }}
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Bonus Credits</label>
+            <input type="number" name="credits" min="0"
+              value="{{ group.credits if group else 0 }}">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-1">Sort Order</label>
+            <input type="number" name="order" min="0"
+              value="{{ group.order if group else 0 }}">
+          </div>
+          <div class="flex items-end pb-1">
+            <label class="flex items-center gap-2 cursor-pointer select-none">
+              <input type="checkbox" name="is_published" class="rounded"
+                {% if not group or group.is_published %}checked{% endif %}>
+              <span class="text-sm font-medium text-gray-700">Published</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Course multi-select -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-sm font-medium text-gray-700">Courses in this Group</label>
+            <span class="text-xs text-gray-400">Ctrl/Cmd + click to multi-select</span>
+          </div>
+          <select name="course_ids" multiple size="8"
+            class="w-full border border-gray-300 rounded-lg p-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300">
+            {% set sel = selected_ids if selected_ids is defined else [] %}
+            {% for c in all_courses %}
+            <option value="{{ c.id }}" {% if c.id in sel %}selected{% endif %}>
+              {% if c.content_type == 'video' %}📹{% elif c.content_type == 'text' %}📄{% else %}📚{% endif %}
+              {{ c.title }} · {{ c.credits }} cr
+            </option>
+            {% endfor %}
+          </select>
+          <p class="text-xs text-gray-400 mt-1">
+            Only published courses appear here. AI-generated stub courses are added automatically on save.
+          </p>
+        </div>
+
+        <!-- Existing sub-groups (edit mode) -->
+        {% if group and group.sub_groups.count() > 0 %}
+        <div class="bg-gray-50 border border-gray-200 rounded-lg p-4">
+          <h3 class="text-sm font-semibold text-gray-700 mb-2 flex items-center gap-2">
+            <i class="fas fa-layer-group text-gray-400"></i>
+            Sub-Groups ({{ group.sub_groups.count() }})
+          </h3>
+          <ul class="space-y-1">
+            {% for sg in group.sub_groups %}
+            <li class="text-sm text-gray-600 flex items-center gap-2">
+              <i class="fas fa-chevron-right text-xs text-gray-400"></i>
+              <a href="{{ url_for('admin.edit_course_group', group_id=sg.id) }}"
+                 class="hover:text-blue-600 hover:underline">{{ sg.title }}</a>
+              <span class="text-xs text-gray-400">({{ sg.items.count() }} courses)</span>
+              {% if sg.ai_generated %}
+              <span class="text-xs bg-indigo-50 text-indigo-500 px-1 rounded">AI</span>
+              {% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </div>
+        {% endif %}
+
+        <div class="flex gap-3 pt-2">
+          <button type="submit" class="btn-primary">
+            <i class="fas fa-save mr-1"></i>
+            {% if group %}Save Changes{% else %}Create Group{% endif %}
+          </button>
+          <a href="{{ url_for('admin.course_groups') }}" class="btn-secondary">Cancel</a>
+        </div>
+      </div>
+    </form>
+  </div>
 </div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+let _plan = null;
+const CT_ICONS = { video: '📹', text: '📄', mixed: '📚' };
+
+function setStatus(msg, ok) {
+  const el = document.getElementById('analyzeStatus');
+  if (!el) return;
+  el.textContent = msg;
+  el.className = 'text-xs ' + (ok === false ? 'text-red-500' : 'text-gray-500');
+}
+
+async function analyzeUrls() {
+  const raw = document.getElementById('url_input').value;
+  const urls = raw.split('\n').map(u => u.trim()).filter(u => u.startsWith('http'));
+  if (!urls.length) { setStatus('Enter at least one URL starting with http.', false); return; }
+  if (urls.length > 8) { setStatus('Maximum 8 URLs.', false); return; }
+
+  const btn = document.getElementById('analyzeBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<i class="fas fa-spinner fa-spin mr-1"></i>Analysing…';
+  setStatus('Scraping ' + urls.length + ' URL(s)… this can take up to 30 s');
+  document.getElementById('aiPreview').classList.add('hidden');
+  document.getElementById('applyBtn').classList.add('hidden');
+
+  try {
+    const csrf = document.querySelector('[name=csrf_token]').value;
+    const resp = await fetch('{{ url_for("admin.analyze_course_urls") }}', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+      body: JSON.stringify({ urls })
+    });
+    const data = await resp.json();
+    if (!resp.ok || data.error) throw new Error(data.error || 'Analysis failed.');
+    _plan = data;
+    renderPreview(data);
+    setStatus('Done! Review the plan below, then click Apply.');
+    document.getElementById('applyBtn').classList.remove('hidden');
+  } catch (err) {
+    setStatus('Error: ' + err.message, false);
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fas fa-search-plus mr-1"></i>Analyse &amp; Build Plan';
+  }
+}
+
+function renderPreview(plan) {
+  document.getElementById('previewTitle').textContent = plan.group_title || 'Course Group';
+  document.getElementById('previewDesc').textContent  = plan.group_description || '';
+  document.getElementById('previewCtBadge').textContent =
+    (CT_ICONS[plan.content_type] || '📚') + ' ' + (plan.content_type || 'mixed');
+
+  const list = document.getElementById('moduleList');
+  list.innerHTML = '';
+  (plan.modules || []).forEach((m, i) => {
+    const icon = CT_ICONS[m.content_type] || '📄';
+    const subBadge = m.is_sub_group
+      ? '<span class="text-xs bg-purple-100 text-purple-700 px-1.5 py-0.5 rounded ml-1">sub-group</span>' : '';
+    const smHtml = (m.is_sub_group && m.sub_modules?.length)
+      ? '<div class="ml-4 mt-1 space-y-0.5">' +
+          m.sub_modules.map(sm =>
+            `<div class="text-xs text-gray-400">↳ ${sm.title} · ${sm.credits} cr</div>`
+          ).join('') +
+        '</div>' : '';
+    const urlHtml = m.source_url
+      ? `<a href="${m.source_url}" target="_blank" rel="noopener" class="text-xs text-blue-500 hover:underline">${m.source_url.slice(0,60)}…</a>` : '';
+
+    list.insertAdjacentHTML('beforeend', `
+      <div class="flex items-start gap-3 p-2 bg-gray-50 rounded border border-gray-100">
+        <span class="text-xl leading-none">${icon}</span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-1 flex-wrap">
+            <span class="text-sm font-medium text-gray-800">${i+1}. ${m.title}</span>
+            ${subBadge}
+            <span class="text-xs bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded ml-auto">${m.credits} cr</span>
+          </div>
+          <p class="text-xs text-gray-500 mt-0.5">${m.description || ''}</p>
+          ${urlHtml}${smHtml}
+        </div>
+      </div>`);
+  });
+  document.getElementById('aiPreview').classList.remove('hidden');
+}
+
+function applyPlan() {
+  if (!_plan) return;
+  const tf = document.getElementById('fieldTitle');
+  const df = document.getElementById('fieldDescription');
+  const ctf = document.getElementById('fieldContentType');
+  if (tf && !tf.value) tf.value = _plan.group_title || '';
+  if (df && !df.value) df.value = _plan.group_description || '';
+  if (ctf) ctf.value = _plan.content_type || 'mixed';
+  document.getElementById('aiPlanJson').value = JSON.stringify(_plan);
+  setStatus('✓ Plan applied — fill in any other fields then click Create Group.');
+}
+</script>
 {% endblock %}

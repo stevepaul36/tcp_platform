@@ -106,6 +106,39 @@ class User(UserMixin, db.Model):
     def is_sales(self):
         return self.role == 'sales_marketing'
 
+    # ── Role Hierarchy (higher = more authority) ──────────────────────────────
+    ROLE_LEVEL = {
+        'intern':          1,
+        'sales_marketing': 2,
+        'manager':         3,
+        'product_owner':   4,
+        'admin':           5,
+        'super_admin':     6,
+    }
+
+    @property
+    def role_level(self):
+        return self.ROLE_LEVEL.get(self.role, 0)
+
+    def outranks(self, other_user):
+        """Return True if this user has a higher role level than other_user."""
+        return self.role_level > other_user.role_level
+
+    def can_terminate(self, target_user):
+        """
+        Termination rules:
+        - Super Admin can terminate anyone (including other admins, never themselves).
+        - Admin can terminate anyone EXCEPT Super Admins.
+        - Others cannot terminate.
+        """
+        if self.id == target_user.id:
+            return False  # never self-terminate
+        if self.is_super_admin():
+            return True   # super admin can terminate anyone else
+        if self.is_admin():
+            return not target_user.is_super_admin()  # admin cannot terminate super admin
+        return False
+
     def can_manage_interns(self):
         """True for roles that can see and manage intern data."""
         return self.role in ('manager', 'product_owner', 'admin', 'super_admin')
@@ -657,6 +690,7 @@ class CourseGroup(db.Model):
     Progress = courses completed ÷ total courses × 100.
     Group is 'done' when every course inside is completed (100%).
     Group-level bonus credits are awarded once when the group is fully completed.
+    Supports sub-groups via parent_id for nested learning paths.
     """
     __tablename__ = 'course_groups'
 
@@ -666,6 +700,11 @@ class CourseGroup(db.Model):
     order       = db.Column(db.Integer, default=0)
     is_published = db.Column(db.Boolean, default=True)
     credits     = db.Column(db.Integer, default=0)   # bonus credits on full completion
+    # Sub-group support: if parent_id is set, this is a child module of the parent group
+    parent_id   = db.Column(db.Integer, db.ForeignKey('course_groups.id'), nullable=True, index=True)
+    content_type = db.Column(db.String(20), default='mixed')  # text, video, mixed
+    source_url  = db.Column(db.String(500), default='')       # originating URL if AI-generated
+    ai_generated = db.Column(db.Boolean, default=False)
     created_by  = db.Column(db.Integer, db.ForeignKey('users.id'))
     created_at  = db.Column(db.DateTime(timezone=True), default=utcnow)
     updated_at  = db.Column(db.DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -674,6 +713,11 @@ class CourseGroup(db.Model):
                                lazy='dynamic', cascade='all, delete-orphan',
                                order_by='CourseGroupItem.position')
     creator  = db.relationship('User', foreign_keys=[created_by])
+    # Self-referential: sub_groups are child CourseGroups that belong to this parent
+    sub_groups = db.relationship('CourseGroup', backref=db.backref('parent', remote_side='CourseGroup.id'),
+                                 lazy='dynamic', cascade='all, delete-orphan',
+                                 foreign_keys='CourseGroup.parent_id',
+                                 order_by='CourseGroup.order')
 
     @property
     def courses(self):
@@ -800,7 +844,9 @@ class SubTask(db.Model):
     id          = db.Column(db.Integer, primary_key=True)
     group_id    = db.Column(db.Integer, db.ForeignKey('task_groups.id'), nullable=False, index=True)
     title       = db.Column(db.String(255), nullable=False)
-    description = db.Column(db.Text, default='')
+    description = db.Column(db.Text, default='')   # detailed instructions / acceptance criteria
+    notes       = db.Column(db.Text, default='')   # admin notes / hints for the intern
+    credits     = db.Column(db.Integer, default=0) # per-subtask credits (optional breakdown)
     position    = db.Column(db.Integer, default=0)
     status      = db.Column(db.String(20), default='pending')  # pending, completed
     completed_at = db.Column(db.DateTime(timezone=True), nullable=True)

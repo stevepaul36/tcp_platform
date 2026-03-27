@@ -98,6 +98,16 @@
           </button>
         </form>
         {% endif %}
+        {% if current_user.can_terminate(user) and user.is_active %}
+        <form method="POST" action="{{ url_for('admin.terminate_user', user_id=user.id) }}" class="inline ml-2"
+              onsubmit="return confirm('Terminate {{ user.full_name }}? This deactivates and suspends their account.')">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <input type="hidden" name="reason" value="Terminated via admin panel.">
+          <button type="submit" class="text-xs text-red-700 hover:text-red-900 font-medium">
+            <i class="fas fa-ban mr-0.5"></i>Terminate
+          </button>
+        </form>
+        {% endif %}
       </td>
     </tr>
     {% else %}

@@ -26,11 +26,29 @@
             {% endif %}
         </div>
     </div>
-    {% if admin.id != current_user.id and not admin.is_super_admin() %}
-    <form method="POST" action="{{ url_for('admin.demote_admin', user_id=admin.id) }}" class="mt-3" onsubmit="return confirm('Demote {{ admin.full_name }} to intern?')">
+    {% if admin.id != current_user.id %}
+      {# Demote: Super Admin only, cannot demote another Super Admin #}
+      {% if current_user.is_super_admin() and not admin.is_super_admin() %}
+      <form method="POST" action="{{ url_for('admin.demote_admin', user_id=admin.id) }}"
+            class="mt-3" onsubmit="return confirm('Demote {{ admin.full_name }} to intern?')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit" class="btn-danger text-xs w-full"><i class="fas fa-user-minus mr-1"></i>Remove Admin Access</button>
-    </form>
+        <button type="submit" class="btn-danger text-xs w-full">
+          <i class="fas fa-user-minus mr-1"></i>Remove Admin Access
+        </button>
+      </form>
+      {% endif %}
+      {# Terminate: Super Admin can terminate anyone; Admin cannot terminate Super Admin #}
+      {% if current_user.can_terminate(admin) %}
+      <form method="POST" action="{{ url_for('admin.terminate_user', user_id=admin.id) }}"
+            class="mt-2"
+            onsubmit="return confirm('Permanently terminate {{ admin.full_name }}? This deactivates their account and cannot be undone easily.')">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="reason" value="Terminated via admin team panel.">
+        <button type="submit" class="text-xs w-full py-1.5 px-3 rounded bg-red-700 hover:bg-red-800 text-white font-medium">
+          <i class="fas fa-ban mr-1"></i>Terminate Account
+        </button>
+      </form>
+      {% endif %}
     {% endif %}
 </div>
 {% endfor %}

@@ -1,9 +1,12 @@
 """Admin Routes - Full administration panel."""
 import json
+import logging
 from datetime import datetime, timezone, timedelta
 from functools import wraps
 from flask import render_template, request, flash, redirect, url_for, current_app, jsonify
 from flask_login import login_required, current_user
+
+logger = logging.getLogger('tcp.admin')
 from ..models import (db, User, Course, CourseProgress, Task, Submission,
                       Contribution, Message, Ticket, TicketReply, Certificate,
                       QueueEntry, Notification, ActivityLog, PlatformSettings,
@@ -12,7 +15,8 @@ from ..models import (db, User, Course, CourseProgress, Task, Submission,
                       ManagerInternAssignment, LinkedInCreditClaim,
                       create_notification, log_activity, utcnow)
 from ..utils.llm_service import (generate_task_from_use_case, generate_course_from_url,
-                                  suggest_courses_for_task, check_duplicate_course)
+                                  suggest_courses_for_task, check_duplicate_course,
+                                  analyze_urls_and_generate_course_group)
 from . import admin_bp
 
 
@@ -232,7 +236,17 @@ def create_course():
         db.session.add(course)
         db.session.flush()  # get course.id
 
-        # Submit for Product Manager approval
+        # ── Super Admin: auto-publish (no approval needed) ──────────────────
+        if current_user.is_super_admin():
+            course.status = 'published'
+            course.is_published = True
+            db.session.commit()
+            log_activity(current_user.id, 'create_course',
+                         f'Auto-published by Super Admin: {course.title} (UID:{course.course_uid})')
+            flash(f'Course "{course.title}" published immediately (Super Admin). UID: {course.course_uid}', 'success')
+            return redirect(url_for('admin.courses'))
+
+        # ── Regular Admin: submit for Product Manager approval ───────────────
         ar = ApprovalRequest(
             request_type='course_creation',
             requester_id=current_user.id,
@@ -842,24 +856,32 @@ def assign_course():
 # ROLE MANAGEMENT (Super Admin only)
 # ──────────────────────────────────────────
 @admin_bp.route('/interns/<int:user_id>/role', methods=['POST'])
-@super_admin_required
+@admin_required
 def change_role(user_id):
     user = User.query.get_or_404(user_id)
     new_role = request.form.get('role', 'intern')
     VALID_ROLES = ('intern', 'manager', 'product_owner', 'sales_marketing', 'admin', 'super_admin')
+
+    # Hierarchy guard: Admin cannot touch Super Admin
+    if not current_user.is_super_admin() and user.is_super_admin():
+        flash('Admins cannot change the role of a Super Admin.', 'error')
+        return redirect(url_for('admin.intern_detail', user_id=user_id))
+
+    # Only Super Admin can promote to super_admin
+    if new_role == 'super_admin' and not current_user.is_super_admin():
+        flash('Only Super Admins can promote to Super Admin.', 'error')
+        return redirect(url_for('admin.intern_detail', user_id=user_id))
+
     if new_role in VALID_ROLES:
-        if new_role == 'super_admin' and not current_user.is_super_admin():
-            flash('Only super admins can promote to super admin.', 'error')
-        else:
-            old_role = user.role
-            user.role = new_role
-            db.session.commit()
-            log_activity(current_user.id, 'role_change',
-                         f'Changed {user.email} from {old_role} to {new_role}')
-            create_notification(user.id, f'Your Role Has Changed',
-                                f'Your role has been updated to {user.role_label()}.',
-                                notification_type='info', link='/')
-            flash(f'{user.full_name} role changed to {new_role}.', 'success')
+        old_role = user.role
+        user.role = new_role
+        db.session.commit()
+        log_activity(current_user.id, 'role_change',
+                     f'Changed {user.email} from {old_role} to {new_role}')
+        create_notification(user.id, 'Your Role Has Changed',
+                            f'Your role has been updated to {user.role_label()}.',
+                            notification_type='info', link='/')
+        flash(f'{user.full_name} role changed to {new_role}.', 'success')
     return redirect(url_for('admin.intern_detail', user_id=user_id))
 
 
@@ -961,7 +983,7 @@ def demote_admin(user_id):
         flash('Cannot demote yourself.', 'error')
         return redirect(url_for('admin.admin_team'))
     if user.is_super_admin():
-        flash('Cannot demote another super admin.', 'error')
+        flash('Cannot demote another Super Admin.', 'error')
         return redirect(url_for('admin.admin_team'))
 
     user.role = 'intern'
@@ -974,6 +996,43 @@ def demote_admin(user_id):
     return redirect(url_for('admin.admin_team'))
 
 
+@admin_bp.route('/users/<int:user_id>/terminate', methods=['POST'])
+@admin_required
+def terminate_user(user_id):
+    """
+    Terminate (deactivate + suspend) a user account.
+    - Super Admin can terminate anyone except themselves.
+    - Admin can terminate anyone EXCEPT Super Admins.
+    """
+    user = User.query.get_or_404(user_id)
+
+    if not current_user.can_terminate(user):
+        if user.id == current_user.id:
+            flash('You cannot terminate your own account.', 'error')
+        elif user.is_super_admin():
+            flash('Admins cannot terminate a Super Admin account.', 'error')
+        else:
+            flash('You do not have permission to terminate this user.', 'error')
+        return redirect(request.referrer or url_for('admin.dashboard'))
+
+    reason = request.form.get('reason', '').strip()
+    user.is_active = False
+    user.suspended = True
+    user.suspended_reason = reason or 'Account terminated by administrator.'
+    db.session.commit()
+
+    create_notification(
+        user.id,
+        'Account Terminated',
+        f'Your account has been terminated. {reason}',
+        notification_type='info'
+    )
+    log_activity(current_user.id, 'terminate_user',
+                 f'Terminated {user.full_name} ({user.email}). Reason: {reason}')
+    flash(f'{user.full_name}\'s account has been terminated.', 'success')
+    return redirect(url_for('admin.admin_team') if user.is_admin() else url_for('admin.interns'))
+
+
 # ─────────────────────────────────────────────────────────────
 # COURSE GROUPS — admin management
 # ─────────────────────────────────────────────────────────────
@@ -984,36 +1043,137 @@ def course_groups():
     return render_template('admin/course_groups.html', groups=groups)
 
 
+@admin_bp.route('/course-groups/analyze-urls', methods=['POST'])
+@admin_required
+def analyze_course_urls():
+    """
+    JSON endpoint: accept a list of URLs, scrape them, and return an AI-generated
+    course-group plan (title, description, modules with content-type badges).
+    """
+    data = request.get_json(force=True, silent=True) or {}
+    urls = [u.strip() for u in data.get('urls', []) if u.strip()]
+    if not urls:
+        return jsonify({'error': 'No URLs provided.'}), 400
+    if len(urls) > 8:
+        return jsonify({'error': 'Maximum 8 URLs per analysis.'}), 400
+
+    plan = analyze_urls_and_generate_course_group(urls)
+    if 'error' in plan and not plan.get('modules'):
+        return jsonify({'error': plan['error']}), 500
+    return jsonify(plan)
+
+
 @admin_bp.route('/course-groups/create', methods=['GET', 'POST'])
 @admin_required
 def create_course_group():
+    from ..models import TaskGroup, SubTask  # noqa
     all_courses = Course.query.filter_by(is_published=True).order_by(Course.title).all()
+    all_groups  = CourseGroup.query.filter_by(parent_id=None).order_by(CourseGroup.title).all()
+
     if request.method == 'POST':
-        title = request.form.get('title', '').strip()
-        description = request.form.get('description', '').strip()
-        order = request.form.get('order', 0, 0, type=int)
+        title        = request.form.get('title', '').strip()
+        description  = request.form.get('description', '').strip()
+        order        = request.form.get('order', 0, type=int)
         is_published = request.form.get('is_published') == 'on'
-        credits = request.form.get('credits', 0, 0, type=int)
-        course_ids = request.form.getlist('course_ids')
+        credits      = request.form.get('credits', 0, type=int)
+        content_type = request.form.get('content_type', 'mixed')
+        parent_id    = request.form.get('parent_id', None, type=int)
+        course_ids   = request.form.getlist('course_ids')
+
+        # Sub-group JSON payload from AI planner (optional)
+        ai_plan_raw  = request.form.get('ai_plan_json', '').strip()
 
         if not title:
             flash('Title is required.', 'error')
-            return render_template('admin/course_group_form.html', group=None, all_courses=all_courses)
+            return render_template('admin/course_group_form.html',
+                                   group=None, all_courses=all_courses, all_groups=all_groups)
 
-        grp = CourseGroup(title=title, description=description, order=order,
-                          is_published=is_published, credits=credits, created_by=current_user.id)
+        grp = CourseGroup(
+            title=title, description=description, order=order,
+            is_published=is_published, credits=credits,
+            content_type=content_type,
+            parent_id=parent_id if parent_id else None,
+            ai_generated=bool(ai_plan_raw),
+            created_by=current_user.id
+        )
         db.session.add(grp)
         db.session.flush()
 
+        # Manually selected courses
         for pos, cid in enumerate(course_ids):
-            item = CourseGroupItem(group_id=grp.id, course_id=int(cid), position=pos)
-            db.session.add(item)
+            try:
+                item = CourseGroupItem(group_id=grp.id, course_id=int(cid), position=pos)
+                db.session.add(item)
+            except (ValueError, TypeError):
+                pass
+
+        # If AI plan submitted, create sub-groups + stub courses automatically
+        if ai_plan_raw:
+            try:
+                plan = json.loads(ai_plan_raw)
+                for mod_idx, mod in enumerate(plan.get('modules', [])):
+                    if mod.get('is_sub_group') and mod.get('sub_modules'):
+                        # Create child CourseGroup
+                        child_grp = CourseGroup(
+                            title=mod.get('title', f'Module {mod_idx+1}'),
+                            description=mod.get('description', ''),
+                            order=mod_idx,
+                            is_published=is_published,
+                            credits=mod.get('credits', 0),
+                            content_type=mod.get('content_type', 'mixed'),
+                            source_url=mod.get('source_url', ''),
+                            parent_id=grp.id,
+                            ai_generated=True,
+                            created_by=current_user.id
+                        )
+                        db.session.add(child_grp)
+                        db.session.flush()
+                        # Create stub courses for each sub-module
+                        for sm_idx, sm in enumerate(mod.get('sub_modules', [])):
+                            stub = Course(
+                                title=sm.get('title', f'Sub-module {sm_idx+1}'),
+                                description=sm.get('description', ''),
+                                content_type=sm.get('content_type', 'text'),
+                                source_url=sm.get('source_url', ''),
+                                video_url=sm.get('source_url', '') if sm.get('content_type') == 'video' else '',
+                                credits=sm.get('credits', 10),
+                                status='published' if current_user.is_super_admin() else 'pending_approval',
+                                is_published=current_user.is_super_admin(),
+                                llm_generated=True,
+                                created_by=current_user.id
+                            )
+                            db.session.add(stub)
+                            db.session.flush()
+                            db.session.add(CourseGroupItem(group_id=child_grp.id,
+                                                           course_id=stub.id, position=sm_idx))
+                    else:
+                        # Flat module → stub course directly under parent group
+                        stub = Course(
+                            title=mod.get('title', f'Module {mod_idx+1}'),
+                            description=mod.get('description', ''),
+                            content_type=mod.get('content_type', 'text'),
+                            source_url=mod.get('source_url', ''),
+                            video_url=mod.get('source_url', '') if mod.get('content_type') == 'video' else '',
+                            credits=mod.get('credits', 10),
+                            status='published' if current_user.is_super_admin() else 'pending_approval',
+                            is_published=current_user.is_super_admin(),
+                            llm_generated=True,
+                            created_by=current_user.id
+                        )
+                        db.session.add(stub)
+                        db.session.flush()
+                        db.session.add(CourseGroupItem(group_id=grp.id,
+                                                       course_id=stub.id, position=mod_idx))
+            except (json.JSONDecodeError, Exception) as exc:
+                logger.warning('AI plan parse failed during course group create: %s', exc)
 
         db.session.commit()
-        flash(f'Course group "{title}" created.', 'success')
+        log_activity(current_user.id, 'create_course_group', f'Created group: {title}')
+        flash(f'Course group "{title}" created successfully.', 'success')
         return redirect(url_for('admin.course_groups'))
 
-    return render_template('admin/course_group_form.html', group=None, all_courses=all_courses)
+    return render_template('admin/course_group_form.html',
+                           group=None, all_courses=all_courses, all_groups=all_groups)
 
 
 @admin_bp.route('/course-groups/<int:group_id>/edit', methods=['GET', 'POST'])
@@ -1021,28 +1181,39 @@ def create_course_group():
 def edit_course_group(group_id):
     grp = CourseGroup.query.get_or_404(group_id)
     all_courses = Course.query.filter_by(is_published=True).order_by(Course.title).all()
+    # Exclude self and descendants from parent choices to avoid cycles
+    all_groups  = CourseGroup.query.filter(
+        CourseGroup.parent_id == None,  # noqa
+        CourseGroup.id != group_id
+    ).order_by(CourseGroup.title).all()
     selected_ids = [item.course_id for item in grp.items.all()]
 
     if request.method == 'POST':
-        grp.title = request.form.get('title', '').strip()
-        grp.description = request.form.get('description', '').strip()
-        grp.order = request.form.get('order', 0, 0, type=int)
+        grp.title        = request.form.get('title', '').strip()
+        grp.description  = request.form.get('description', '').strip()
+        grp.order        = request.form.get('order', 0, type=int)
         grp.is_published = request.form.get('is_published') == 'on'
-        grp.credits = request.form.get('credits', 0, 0, type=int)
-        course_ids = request.form.getlist('course_ids')
+        grp.credits      = request.form.get('credits', 0, type=int)
+        grp.content_type = request.form.get('content_type', 'mixed')
+        new_parent       = request.form.get('parent_id', None, type=int)
+        grp.parent_id    = new_parent if new_parent else None
+        course_ids       = request.form.getlist('course_ids')
 
-        # Remove old items
         CourseGroupItem.query.filter_by(group_id=grp.id).delete()
         for pos, cid in enumerate(course_ids):
-            item = CourseGroupItem(group_id=grp.id, course_id=int(cid), position=pos)
-            db.session.add(item)
+            try:
+                db.session.add(CourseGroupItem(group_id=grp.id, course_id=int(cid), position=pos))
+            except (ValueError, TypeError):
+                pass
 
         db.session.commit()
+        log_activity(current_user.id, 'edit_course_group', f'Edited group: {grp.title}')
         flash('Course group updated.', 'success')
         return redirect(url_for('admin.course_groups'))
 
     return render_template('admin/course_group_form.html', group=grp,
-                           all_courses=all_courses, selected_ids=selected_ids)
+                           all_courses=all_courses, selected_ids=selected_ids,
+                           all_groups=all_groups)
 
 
 @admin_bp.route('/course-groups/<int:group_id>/delete', methods=['POST'])
@@ -1072,15 +1243,18 @@ def create_task_group():
     from ..models import TaskGroup, SubTask
     interns = User.query.filter_by(role='intern', is_active=True).order_by(User.first_name).all()
     if request.method == 'POST':
-        title       = request.form.get('title', '').strip()
-        description = request.form.get('description', '').strip()
-        intern_id   = request.form.get('intern_id', 0, 0, type=int)
-        credits     = request.form.get('credits', 0, 0, type=int)
-        priority    = request.form.get('priority', 'normal')
+        title        = request.form.get('title', '').strip()
+        description  = request.form.get('description', '').strip()
+        intern_id    = request.form.get('intern_id', 0, type=int)
+        credits      = request.form.get('credits', 0, type=int)
+        priority     = request.form.get('priority', 'normal')
         due_date_str = request.form.get('due_date', '').strip()
-        subtask_titles = request.form.getlist('subtask_titles[]')
 
-        from datetime import datetime, timezone
+        subtask_titles  = request.form.getlist('subtask_titles[]')
+        subtask_descs   = request.form.getlist('subtask_descs[]')
+        subtask_notes   = request.form.getlist('subtask_notes[]')
+        subtask_credits = request.form.getlist('subtask_credits[]')
+
         due_date = None
         if due_date_str:
             try:
@@ -1097,11 +1271,17 @@ def create_task_group():
         for pos, st_title in enumerate(subtask_titles):
             st_title = st_title.strip()
             if st_title:
-                db.session.add(SubTask(group_id=grp.id, title=st_title, position=pos))
+                st_desc    = subtask_descs[pos].strip()    if pos < len(subtask_descs)   else ''
+                st_notes   = subtask_notes[pos].strip()    if pos < len(subtask_notes)   else ''
+                st_credits = int(subtask_credits[pos])     if pos < len(subtask_credits) and subtask_credits[pos].isdigit() else 0
+                db.session.add(SubTask(
+                    group_id=grp.id, title=st_title,
+                    description=st_desc, notes=st_notes,
+                    credits=st_credits, position=pos
+                ))
 
         db.session.commit()
 
-        # Notify the intern
         create_notification(
             intern_id,
             f'New Task Group Assigned: {title}',
@@ -1109,7 +1289,7 @@ def create_task_group():
             notification_type='task_assigned',
             link=url_for('tasks.group_detail', group_id=grp.id)
         )
-
+        log_activity(current_user.id, 'create_task_group', f'Created task group: {title}')
         flash(f'Task group "{title}" created and assigned.', 'success')
         return redirect(url_for('admin.task_groups'))
 

@@ -255,3 +255,189 @@ def check_duplicate_course(title: str, description: str, existing_courses: list[
     except Exception as exc:
         logger.exception("check_duplicate_course failed: %s", exc)
         return {"is_duplicate": False, "similar_course_ids": [], "reason": f"Check failed: {exc}"}
+
+
+# ── URL Scraping & AI Course-Group Generator ───────────────────────────────────
+
+def scrape_url_content(url: str, timeout: int = 10) -> dict:
+    """
+    Fetch a URL and extract meaningful text content from it.
+
+    Returns:
+        {
+            "url": str,
+            "title": str,
+            "text": str,          # cleaned body text (first 3000 chars)
+            "has_video": bool,    # detected video embeds / iframes
+            "success": bool,
+            "error": str | None
+        }
+    """
+    import html
+    import re as _re
+
+    result = {"url": url, "title": "", "text": "", "has_video": False, "success": False, "error": None}
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": (
+                    "Mozilla/5.0 (compatible; TCPBot/1.0; +https://tcp-platform.onrender.com)"
+                ),
+                "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_bytes = resp.read(200_000)          # cap at 200 KB
+            charset = "utf-8"
+            ctype = resp.headers.get("Content-Type", "")
+            if "charset=" in ctype:
+                charset = ctype.split("charset=")[-1].split(";")[0].strip()
+            body = raw_bytes.decode(charset, errors="replace")
+
+        # Extract <title>
+        title_m = _re.search(r"<title[^>]*>(.*?)</title>", body, _re.IGNORECASE | _re.DOTALL)
+        if title_m:
+            result["title"] = html.unescape(title_m.group(1).strip())[:200]
+
+        # Detect video embeds
+        if _re.search(
+            r'<(iframe|video|embed)[^>]*(youtube|vimeo|youtu\.be|dailymotion|loom)',
+            body, _re.IGNORECASE
+        ):
+            result["has_video"] = True
+
+        # Strip scripts, styles, nav, footer, header
+        clean = _re.sub(r"<(script|style|nav|footer|header|noscript)[^>]*>.*?</\1>",
+                        " ", body, flags=_re.DOTALL | _re.IGNORECASE)
+        # Strip all remaining tags
+        clean = _re.sub(r"<[^>]+>", " ", clean)
+        # Decode HTML entities
+        clean = html.unescape(clean)
+        # Collapse whitespace
+        clean = _re.sub(r"\s+", " ", clean).strip()
+
+        result["text"] = clean[:3000]
+        result["success"] = True
+
+    except Exception as exc:
+        result["error"] = str(exc)
+
+    return result
+
+
+def analyze_urls_and_generate_course_group(urls: list[str]) -> dict:
+    """
+    Scrape multiple URLs and use the LLM to generate a structured course-group plan.
+
+    Returns a dict with this shape:
+    {
+        "group_title": "...",
+        "group_description": "...",
+        "content_type": "text" | "video" | "mixed",
+        "credits": 30,
+        "modules": [
+            {
+                "title": "...",
+                "description": "...",
+                "content_type": "video" | "text" | "mixed",
+                "source_url": "https://...",
+                "credits": 10,
+                "is_sub_group": false,        # true → create as child CourseGroup
+                "sub_modules": []             # only if is_sub_group == true
+            },
+            ...
+        ]
+    }
+    """
+    scraped = [scrape_url_content(u) for u in urls[:8]]   # cap at 8 URLs
+
+    url_summaries = []
+    for i, s in enumerate(scraped, 1):
+        if s["success"]:
+            ctype = "video+text" if s["has_video"] else "text"
+            url_summaries.append(
+                f"--- URL {i}: {s['url']}\n"
+                f"Title: {s['title']}\n"
+                f"Content type detected: {ctype}\n"
+                f"Body excerpt:\n{s['text'][:800]}\n"
+            )
+        else:
+            url_summaries.append(
+                f"--- URL {i}: {s['url']}\n"
+                f"(Scrape failed: {s['error']})\n"
+            )
+
+    combined = "\n".join(url_summaries)
+
+    prompt = (
+        "You are a curriculum designer for a tech internship platform (Center of Excellence for AI).\n"
+        "You have been given scraped content from several learning resource URLs.\n"
+        "Your job is to organise these into a structured course group with modules.\n\n"
+        "SCRAPED CONTENT:\n"
+        f"{combined}\n\n"
+        "INSTRUCTIONS:\n"
+        "1. Create ONE top-level course group that covers all the URLs.\n"
+        "2. Each URL typically becomes one module. If two URLs are tightly related, "
+        "group them as sub_modules inside a parent module (set is_sub_group: true).\n"
+        "3. Detect content_type per module: 'video' if it has video embeds, "
+        "'text' if article/docs, 'mixed' if both.\n"
+        "4. Assign realistic credits: 5-15 per text module, 10-20 per video module.\n"
+        "5. Return ONLY valid JSON matching this exact schema (no markdown, no preamble):\n"
+        "{\n"
+        '  "group_title": "string",\n'
+        '  "group_description": "string",\n'
+        '  "content_type": "text|video|mixed",\n'
+        '  "credits": 0,\n'
+        '  "modules": [\n'
+        "    {\n"
+        '      "title": "string",\n'
+        '      "description": "string",\n'
+        '      "content_type": "text|video|mixed",\n'
+        '      "source_url": "string",\n'
+        '      "credits": 10,\n'
+        '      "is_sub_group": false,\n'
+        '      "sub_modules": []\n'
+        "    }\n"
+        "  ]\n"
+        "}\n"
+    )
+
+    try:
+        raw = _call(prompt, max_tokens=1800)
+        plan = _parse_json(raw)
+
+        # Normalise / validate
+        plan.setdefault("group_title", "AI Learning Group")
+        plan.setdefault("group_description", "")
+        plan.setdefault("content_type", "mixed")
+        plan.setdefault("credits", 0)
+        plan.setdefault("modules", [])
+
+        for mod in plan["modules"]:
+            mod.setdefault("title", "Module")
+            mod.setdefault("description", "")
+            mod.setdefault("content_type", "text")
+            mod.setdefault("source_url", "")
+            mod.setdefault("credits", 10)
+            mod.setdefault("is_sub_group", False)
+            mod.setdefault("sub_modules", [])
+
+        # Attach scrape metadata so the caller can show content-type badges
+        plan["_scraped_meta"] = [
+            {"url": s["url"], "title": s["title"],
+             "has_video": s["has_video"], "success": s["success"]}
+            for s in scraped
+        ]
+        return plan
+
+    except Exception as exc:
+        logger.exception("analyze_urls_and_generate_course_group failed: %s", exc)
+        return {
+            "error": str(exc),
+            "group_title": "",
+            "group_description": "",
+            "content_type": "mixed",
+            "credits": 0,
+            "modules": [],
+        }
