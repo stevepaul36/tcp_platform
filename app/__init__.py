@@ -319,6 +319,17 @@ def _migrate_schema():
         "CREATE INDEX IF NOT EXISTS idx_tasks_approval_status ON tasks(approval_status)",
         # Backfill: existing tasks are already 'approved' (pre-workflow)
         "UPDATE tasks SET approval_status='approved' WHERE approval_status IS NULL",
+
+        # ── v15: Sub-groups, AI course builder, richer subtasks ─────────────
+        # CourseGroup: sub-group nesting via parent_id + AI metadata columns
+        "ALTER TABLE course_groups ADD COLUMN IF NOT EXISTS parent_id INTEGER REFERENCES course_groups(id)",
+        "ALTER TABLE course_groups ADD COLUMN IF NOT EXISTS content_type VARCHAR(20) DEFAULT 'mixed'",
+        "ALTER TABLE course_groups ADD COLUMN IF NOT EXISTS source_url VARCHAR(500) DEFAULT ''",
+        "ALTER TABLE course_groups ADD COLUMN IF NOT EXISTS ai_generated BOOLEAN DEFAULT FALSE",
+        "CREATE INDEX IF NOT EXISTS idx_course_groups_parent ON course_groups(parent_id)",
+        # SubTask: per-step description, hints/notes, and credit breakdown
+        "ALTER TABLE subtasks ADD COLUMN IF NOT EXISTS notes TEXT DEFAULT ''",
+        "ALTER TABLE subtasks ADD COLUMN IF NOT EXISTS credits INTEGER DEFAULT 0",
     ]
     from sqlalchemy import text
     import logging
