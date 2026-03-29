@@ -1,15 +1,17 @@
 """
 LLM Service — OpenRouter API integration for TCP Platform automation.
 
-Uses a waterfall of confirmed-live free OpenRouter models (verified March 2026):
-  1. nvidia/nemotron-super-120b-instruct:free  — 262K ctx, 120B MoE (primary)
-  2. stepfun/step-3.5-flash:free               — 256K ctx, 196B sparse MoE
-  3. arcee-ai/arcee-trinity-mini:free          — 131K ctx, efficient MoE
-  4. nvidia/nemotron-nano-30b-instruct-v1:free — 256K ctx, 30B MoE
-  5. nvidia/nemotron-nano-9b-v2:free           — 128K ctx, fast
-  6. minimax/minimax-m2.5:free                 — 197K ctx, last resort
+Uses a waterfall of free OpenRouter models (exact slugs confirmed March 2026):
+  1. openai/gpt-oss-120b:free                 — 120B, strongest reasoning
+  2. nvidia/nemotron-3-super-120b-a12b:free   — 120B MoE, 262K ctx
+  3. meta-llama/llama-3.3-70b-instruct:free   — 70B, 131K ctx, very reliable
+  4. nousresearch/hermes-3-llama-3.1-405b:free — 405B fine-tune, 131K ctx
+  5. google/gemma-3-27b-it:free               — 27B, 131K ctx
+  6. stepfun/step-3.5-flash:free              — 256K ctx, MoE
+  7. z-ai/glm-4.5-air:free                   — 131K ctx
+  8. minimax/minimax-m2.5:free               — 197K ctx, last resort
 
-On 429, 404, 502/503 the service automatically moves to the next model.
+On 400 (bad slug), 404, 429, 502/503 the service automatically moves to the next model.
 
 Provides:
   - Task generation from a use-case description
@@ -38,21 +40,25 @@ OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 # Ordered by context size + reasoning quality. Automatically falls back down
 # the list on 429 rate-limit, 404 model-not-found, or upstream provider errors.
 FREE_MODELS = [
-    # ── Confirmed live on OpenRouter free tier (verified March 2026) ────────────
-    # Listed in preferred order: largest context + best reasoning first
-    "nvidia/nemotron-super-120b-instruct:free",  # 262K ctx, 120B MoE, top reasoning
-    "stepfun/step-3.5-flash:free",               # 256K ctx, 196B sparse MoE
-    "arcee-ai/arcee-trinity-mini:free",          # 131K ctx, 26B MoE, tool use
-    "nvidia/nemotron-nano-30b-instruct-v1:free", # 256K ctx, 30B MoE
-    "nvidia/nemotron-nano-9b-v2:free",           # 128K ctx, 9B — fast fallback
-    "minimax/minimax-m2.5:free",                 # 197K ctx — last resort
+    # Exact slugs confirmed live on OpenRouter free tier (March 2026).
+    # Ordered: largest/most capable first. Fallback moves down the list
+    # on any 400/404/429/5xx error automatically.
+    "openai/gpt-oss-120b:free",                   # 120B — strongest reasoning
+    "nvidia/nemotron-3-super-120b-a12b:free",      # 120B MoE, 262K ctx
+    "meta-llama/llama-3.3-70b-instruct:free",      # 70B, 131K ctx, reliable
+    "nousresearch/hermes-3-llama-3.1-405b:free",   # 405B fine-tune, 131K ctx
+    "google/gemma-3-27b-it:free",                  # 27B, 131K ctx
+    "stepfun/step-3.5-flash:free",                 # 256K ctx, MoE
+    "z-ai/glm-4.5-air:free",                       # 131K ctx
+    "minimax/minimax-m2.5:free",                   # 197K ctx — last resort
 ]
 
 # Keep legacy constant so any external code that imported it still works
 OPENROUTER_MODEL = FREE_MODELS[0]
 
 # HTTP status codes that mean "try the next model"
-_RETRY_CODES = {429, 404, 503, 502, 500}
+# 400 = invalid model ID (slug changed), 404 = removed, 429 = rate-limited
+_RETRY_CODES = {400, 404, 429, 500, 502, 503}
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
@@ -141,7 +147,8 @@ def _call(prompt: str, max_tokens: int = 800) -> str:
             # Also catch semantic keywords from OpenRouter error bodies
             retriable = retriable or any(kw in err_str.lower() for kw in (
                 "rate", "quota", "upstream", "provider", "no endpoints",
-                "temporarily", "overloaded", "unavailable"
+                "temporarily", "overloaded", "unavailable",
+                "not a valid model", "invalid model",
             ))
 
             if retriable:
