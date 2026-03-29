@@ -1,16 +1,20 @@
 """
 LLM Service — OpenRouter API integration for TCP Platform automation.
 
-Model: Google: Gemma 3 27B (free) via OpenRouter
-  - 131K context window
-  - $0 cost (free tier)
-  - Best reasoning among all free OpenRouter models
+Uses a waterfall of free OpenRouter models with automatic retry + fallback:
+  1. google/gemma-3-27b-it:free      — 131K ctx, best reasoning
+  2. meta-llama/llama-3.3-70b-instruct:free — 131K ctx, strong alternative
+  3. mistralai/mistral-7b-instruct:free     — fast, reliable fallback
+  4. microsoft/phi-3-mini-128k-instruct:free — smallest, last resort
+
+On 429 rate-limit the service waits briefly then tries the next model.
 
 Provides:
   - Task generation from a use-case description
   - Course generation / structured extraction from an external URL
   - Course suggestion (dedup) for a given task description
   - Duplicate course detection
+  - Multi-URL scraping + AI course-group structure generation
 """
 
 from __future__ import annotations
@@ -18,15 +22,25 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 import urllib.request
 import urllib.error
 from typing import Any
 
 logger = logging.getLogger('tcp.llm')
 
-# ── Model config ───────────────────────────────────────────────────────────────
+# ── Model waterfall (tried in order on 429 / upstream errors) ──────────────────
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
-OPENROUTER_MODEL   = "google/gemma-3-27b-it:free"   # Best free model on OpenRouter
+
+FREE_MODELS = [
+    "google/gemma-3-27b-it:free",               # primary — best reasoning
+    "meta-llama/llama-3.3-70b-instruct:free",   # fallback 1
+    "mistralai/mistral-7b-instruct:free",        # fallback 2
+    "microsoft/phi-3-mini-128k-instruct:free",   # fallback 3 — last resort
+]
+
+# Keep legacy constant so any external code that imported it still works
+OPENROUTER_MODEL = FREE_MODELS[0]
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
@@ -51,45 +65,80 @@ def _parse_json(raw: str) -> Any:
     return json.loads(raw.strip())
 
 
-def _call(prompt: str, max_tokens: int = 800) -> str:
-    """
-    Send a chat message to OpenRouter and return the text response.
-    Uses only stdlib (urllib) — no extra dependencies needed.
-    """
-    api_key = _get_api_key()
-
+def _call_model(model: str, prompt: str, max_tokens: int, api_key: str) -> str:
+    """Single attempt against one model. Raises RuntimeError on any failure."""
     payload = json.dumps({
-        "model": OPENROUTER_MODEL,
+        "model": model,
         "max_tokens": max_tokens,
         "messages": [{"role": "user", "content": prompt}],
-        "temperature": 0.3,          # low temp → consistent, structured output
+        "temperature": 0.3,
     }).encode('utf-8')
 
     req = urllib.request.Request(
         OPENROUTER_API_URL,
         data=payload,
         headers={
-            "Authorization":  f"Bearer {api_key}",
-            "Content-Type":   "application/json",
-            "HTTP-Referer":   "https://tcp-platform.onrender.com",   # OpenRouter requirement
-            "X-Title":        "TCP Internship Platform",             # shown in OR dashboard
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type":  "application/json",
+            "HTTP-Referer":  "https://tcp-platform.onrender.com",
+            "X-Title":       "TCP Internship Platform",
         },
         method="POST"
     )
-
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
+        with urllib.request.urlopen(req, timeout=45) as resp:
             data = json.loads(resp.read().decode('utf-8'))
     except urllib.error.HTTPError as exc:
         body = exc.read().decode('utf-8', errors='ignore')
-        raise RuntimeError(f"OpenRouter HTTP {exc.code}: {body[:300]}") from exc
+        raise RuntimeError(f"HTTP {exc.code}: {body[:300]}") from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"OpenRouter connection error: {exc.reason}") from exc
+        raise RuntimeError(f"Connection error: {exc.reason}") from exc
 
     try:
         return data['choices'][0]['message']['content']
     except (KeyError, IndexError) as exc:
-        raise RuntimeError(f"Unexpected OpenRouter response: {data}") from exc
+        raise RuntimeError(f"Unexpected response shape: {data}") from exc
+
+
+def _call(prompt: str, max_tokens: int = 800) -> str:
+    """
+    Send a prompt to OpenRouter with automatic model fallback.
+
+    Tries each model in FREE_MODELS in order. On a 429 / rate-limit error
+    it waits 2 seconds then moves to the next model. On success it returns
+    immediately. Raises RuntimeError only if every model fails.
+    """
+    api_key = _get_api_key()
+    last_error: Exception | None = None
+
+    for idx, model in enumerate(FREE_MODELS):
+        try:
+            logger.debug("LLM attempt %d/%d — model: %s", idx + 1, len(FREE_MODELS), model)
+            result = _call_model(model, prompt, max_tokens, api_key)
+            if idx > 0:
+                logger.info("LLM succeeded on fallback model: %s", model)
+            return result
+        except RuntimeError as exc:
+            err_str = str(exc)
+            last_error = exc
+            is_rate_limit = "429" in err_str or "rate" in err_str.lower() or "quota" in err_str.lower()
+            is_upstream   = "upstream" in err_str.lower() or "provider" in err_str.lower()
+
+            if is_rate_limit or is_upstream:
+                logger.warning(
+                    "Model %s rate-limited/unavailable (attempt %d/%d): %s — trying next model",
+                    model, idx + 1, len(FREE_MODELS), err_str[:120]
+                )
+                if idx < len(FREE_MODELS) - 1:
+                    time.sleep(2)   # brief pause before switching
+                continue
+            else:
+                # Non-recoverable error (bad key, malformed request, etc.) — stop immediately
+                raise
+
+    raise RuntimeError(
+        f"All {len(FREE_MODELS)} LLM models failed. Last error: {last_error}"
+    )
 
 
 # ── Public API ─────────────────────────────────────────────────────────────────
