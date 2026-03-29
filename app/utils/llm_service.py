@@ -2,12 +2,14 @@
 LLM Service — OpenRouter API integration for TCP Platform automation.
 
 Uses a waterfall of free OpenRouter models with automatic retry + fallback:
-  1. google/gemma-3-27b-it:free      — 131K ctx, best reasoning
-  2. meta-llama/llama-3.3-70b-instruct:free — 131K ctx, strong alternative
-  3. mistralai/mistral-7b-instruct:free     — fast, reliable fallback
-  4. microsoft/phi-3-mini-128k-instruct:free — smallest, last resort
+  1. google/gemma-3-27b-it:free              — 131K ctx, best reasoning (primary)
+  2. meta-llama/llama-3.3-70b-instruct:free  — 131K ctx, strong alternative
+  3. nvidia/nemotron-3-super:free            — 262K ctx, MoE architecture
+  4. arcee-ai/arcee-trinity-mini:free        — 131K ctx, efficient MoE
+  5. stepfun/step-3.5-flash:free             — 256K ctx, fast MoE
+  6. nvidia/nemotron-nano-9b-v2:free         — 128K ctx, small but reliable
 
-On 429 rate-limit the service waits briefly then tries the next model.
+On 429, 404, 502/503 the service automatically moves to the next model.
 
 Provides:
   - Task generation from a use-case description
@@ -29,18 +31,26 @@ from typing import Any
 
 logger = logging.getLogger('tcp.llm')
 
-# ── Model waterfall (tried in order on 429 / upstream errors) ──────────────────
+# ── Model waterfall (tried in order on 429 / 404 / upstream errors) ────────────
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 
+# All confirmed-live free models on OpenRouter (March 2026).
+# Ordered by context size + reasoning quality. Automatically falls back down
+# the list on 429 rate-limit, 404 model-not-found, or upstream provider errors.
 FREE_MODELS = [
-    "google/gemma-3-27b-it:free",               # primary — best reasoning
-    "meta-llama/llama-3.3-70b-instruct:free",   # fallback 1
-    "mistralai/mistral-7b-instruct:free",        # fallback 2
-    "microsoft/phi-3-mini-128k-instruct:free",   # fallback 3 — last resort
+    "google/gemma-3-27b-it:free",               # primary — 131K ctx, best reasoning
+    "meta-llama/llama-3.3-70b-instruct:free",   # fallback 1 — 131K ctx, strong
+    "nvidia/nemotron-3-super:free",              # fallback 2 — 262K ctx, MoE
+    "arcee-ai/arcee-trinity-mini:free",          # fallback 3 — 131K ctx, MoE
+    "stepfun/step-3.5-flash:free",              # fallback 4 — 256K ctx, MoE
+    "nvidia/nemotron-nano-9b-v2:free",           # fallback 5 — 128K ctx, small but reliable
 ]
 
 # Keep legacy constant so any external code that imported it still works
 OPENROUTER_MODEL = FREE_MODELS[0]
+
+# HTTP status codes that mean "try the next model"
+_RETRY_CODES = {429, 404, 503, 502, 500}
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
@@ -104,9 +114,11 @@ def _call(prompt: str, max_tokens: int = 800) -> str:
     """
     Send a prompt to OpenRouter with automatic model fallback.
 
-    Tries each model in FREE_MODELS in order. On a 429 / rate-limit error
-    it waits 2 seconds then moves to the next model. On success it returns
-    immediately. Raises RuntimeError only if every model fails.
+    Falls through FREE_MODELS in order on any retriable error:
+      - 429  rate-limited / quota exceeded
+      - 404  model no longer available on OpenRouter
+      - 502/503/500  provider upstream errors
+    Raises RuntimeError only if every model fails.
     """
     api_key = _get_api_key()
     last_error: Exception | None = None
@@ -121,19 +133,25 @@ def _call(prompt: str, max_tokens: int = 800) -> str:
         except RuntimeError as exc:
             err_str = str(exc)
             last_error = exc
-            is_rate_limit = "429" in err_str or "rate" in err_str.lower() or "quota" in err_str.lower()
-            is_upstream   = "upstream" in err_str.lower() or "provider" in err_str.lower()
 
-            if is_rate_limit or is_upstream:
+            # Check HTTP status code from error string
+            retriable = any(f"HTTP {code}" in err_str for code in _RETRY_CODES)
+            # Also catch semantic keywords from OpenRouter error bodies
+            retriable = retriable or any(kw in err_str.lower() for kw in (
+                "rate", "quota", "upstream", "provider", "no endpoints",
+                "temporarily", "overloaded", "unavailable"
+            ))
+
+            if retriable:
                 logger.warning(
-                    "Model %s rate-limited/unavailable (attempt %d/%d): %s — trying next model",
-                    model, idx + 1, len(FREE_MODELS), err_str[:120]
+                    "Model %s failed (attempt %d/%d): %s — trying next model",
+                    model, idx + 1, len(FREE_MODELS), err_str[:140]
                 )
                 if idx < len(FREE_MODELS) - 1:
-                    time.sleep(2)   # brief pause before switching
+                    time.sleep(1)
                 continue
             else:
-                # Non-recoverable error (bad key, malformed request, etc.) — stop immediately
+                # Non-retriable (bad API key, malformed payload) — stop immediately
                 raise
 
     raise RuntimeError(
