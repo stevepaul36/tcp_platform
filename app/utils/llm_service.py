@@ -1,13 +1,13 @@
 """
 LLM Service — OpenRouter API integration for TCP Platform automation.
 
-Uses a waterfall of free OpenRouter models with automatic retry + fallback:
-  1. google/gemma-3-27b-it:free              — 131K ctx, best reasoning (primary)
-  2. meta-llama/llama-3.3-70b-instruct:free  — 131K ctx, strong alternative
-  3. nvidia/nemotron-3-super:free            — 262K ctx, MoE architecture
-  4. arcee-ai/arcee-trinity-mini:free        — 131K ctx, efficient MoE
-  5. stepfun/step-3.5-flash:free             — 256K ctx, fast MoE
-  6. nvidia/nemotron-nano-9b-v2:free         — 128K ctx, small but reliable
+Uses a waterfall of confirmed-live free OpenRouter models (verified March 2026):
+  1. nvidia/nemotron-super-120b-instruct:free  — 262K ctx, 120B MoE (primary)
+  2. stepfun/step-3.5-flash:free               — 256K ctx, 196B sparse MoE
+  3. arcee-ai/arcee-trinity-mini:free          — 131K ctx, efficient MoE
+  4. nvidia/nemotron-nano-30b-instruct-v1:free — 256K ctx, 30B MoE
+  5. nvidia/nemotron-nano-9b-v2:free           — 128K ctx, fast
+  6. minimax/minimax-m2.5:free                 — 197K ctx, last resort
 
 On 429, 404, 502/503 the service automatically moves to the next model.
 
@@ -38,12 +38,14 @@ OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 # Ordered by context size + reasoning quality. Automatically falls back down
 # the list on 429 rate-limit, 404 model-not-found, or upstream provider errors.
 FREE_MODELS = [
-    "google/gemma-3-27b-it:free",               # primary — 131K ctx, best reasoning
-    "meta-llama/llama-3.3-70b-instruct:free",   # fallback 1 — 131K ctx, strong
-    "nvidia/nemotron-3-super:free",              # fallback 2 — 262K ctx, MoE
-    "arcee-ai/arcee-trinity-mini:free",          # fallback 3 — 131K ctx, MoE
-    "stepfun/step-3.5-flash:free",              # fallback 4 — 256K ctx, MoE
-    "nvidia/nemotron-nano-9b-v2:free",           # fallback 5 — 128K ctx, small but reliable
+    # ── Confirmed live on OpenRouter free tier (verified March 2026) ────────────
+    # Listed in preferred order: largest context + best reasoning first
+    "nvidia/nemotron-super-120b-instruct:free",  # 262K ctx, 120B MoE, top reasoning
+    "stepfun/step-3.5-flash:free",               # 256K ctx, 196B sparse MoE
+    "arcee-ai/arcee-trinity-mini:free",          # 131K ctx, 26B MoE, tool use
+    "nvidia/nemotron-nano-30b-instruct-v1:free", # 256K ctx, 30B MoE
+    "nvidia/nemotron-nano-9b-v2:free",           # 128K ctx, 9B — fast fallback
+    "minimax/minimax-m2.5:free",                 # 197K ctx — last resort
 ]
 
 # Keep legacy constant so any external code that imported it still works
